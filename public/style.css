@@ -35,16 +35,15 @@ header {
   padding: 12px 14px 8px;
   border-bottom: 1px solid var(--line);
 }
-.tabs { display: flex; gap: 6px; background: var(--line); border-radius: 12px; padding: 4px; }
-.tabs button {
-  flex: 1; border: 0; border-radius: 9px; padding: 9px 6px;
-  font: inherit; font-weight: 600; color: var(--muted); background: transparent; cursor: pointer;
-}
-.tabs button[aria-selected="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
-.status { font-size: 12px; color: var(--muted); margin-top: 6px; text-align: center; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+h1 { font-size: 20px; margin: 0; }
+.status { font-size: 12px; color: var(--muted); }
+.sec-head { margin: 22px 4px 0; }
+.sec-head:first-child { margin-top: 10px; }
+.sec-head h3 { font-size: 22px; margin: 0; }
 .status.stale { color: #c0392b; }
 main { padding: 6px 12px 12px; max-width: 640px; margin: 0 auto; }
-.subtitle { color: var(--muted); font-size: 14px; margin: 8px 4px 0; }
+.subtitle { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 4px 8px; }
 .svc {
   background: var(--card); border-radius: 14px; margin-bottom: 8px;

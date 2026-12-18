@@ -3,7 +3,6 @@
 const REFRESH_MS = 30_000;
 const boardEl = document.getElementById('board');
 const updatedEl = document.getElementById('updated');
-const tabs = [...document.querySelectorAll('.tabs button')];
 
 let data = null;        // last /api/board
 let lastOk = 0;         // when it arrived (local clock)
@@ -34,22 +33,14 @@ function minsLabel(t) {
 const shortWhen = (t) => (mins(t) >= 60 ? clock(t) : String(mins(t)));
 const mark = (d) => (d.live ? h('span', { class: 'live-dot', title: 'Live' }) : h('span', { class: 'sched-mark', title: 'Scheduled' }, 's'));
 
-// ---- tabs ----------------------------------------------------------------
+// ---- section order --------------------------------------------------------
 
-function defaultSection() {
-  const saved = JSON.parse(localStorage.getItem('section') || 'null');
-  if (saved && Date.now() - saved.at < 2 * 3600_000) return saved.id;
+// Both sections are shown; the one that fits the time of day comes first.
+function sectionOrder(secs) {
   const hour = +new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' });
-  return hour < 13 ? 'school' : 'home';
+  const first = hour < 13 ? 'school' : 'home';
+  return [...secs].sort((x, y) => (y.id === first) - (x.id === first));
 }
-let section = defaultSection();
-function selectTab(id, remember) {
-  section = id;
-  if (remember) localStorage.setItem('section', JSON.stringify({ id, at: Date.now() }));
-  for (const b of tabs) b.setAttribute('aria-selected', String(b.dataset.section === id));
-  render();
-}
-for (const b of tabs) b.addEventListener('click', () => selectTab(b.dataset.section, true));
 
 // ---- rendering -----------------------------------------------------------
 
@@ -122,11 +113,10 @@ function renderService(svc) {
 
 function render() {
   if (!data) return;
-  const sec = data.sections.find((s) => s.id === section) || data.sections[0];
-  boardEl.replaceChildren(...[
-    h('div', { class: 'subtitle' }, sec.subtitle),
+  boardEl.replaceChildren(...sectionOrder(data.sections).map((sec) => [
+    h('div', { class: 'sec-head' }, h('h3', null, sec.title), h('div', { class: 'subtitle' }, sec.subtitle)),
     sec.groups.map((g) => [h('h2', null, g.title), g.services.map(renderService)]),
-  ].flat(Infinity));
+  ]).flat(Infinity));
   const age = Math.round((Date.now() - lastOk) / 1000);
   updatedEl.textContent = age < 60 ? `Updated ${age < 5 ? 'just now' : age + 's ago'}` : `Last updated ${clock(lastOk + skew)}, retrying…`;
   updatedEl.parentElement.classList.toggle('stale', age >= 90);
@@ -164,7 +154,6 @@ async function refresh() {
   for (const id of open.keys()) loadDetail(id);
 }
 
-selectTab(section, false);
 refresh();
 setInterval(refresh, REFRESH_MS);
 setInterval(render, 10_000);
