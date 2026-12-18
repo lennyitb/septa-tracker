@@ -1,0 +1,286 @@
+// SEPTA commute board: a tiny zero-dependency Node server.
+//
+// Data sources (all public, no API key):
+//  - GTFS-realtime TripUpdates for buses/trolleys: predicted times at every
+//    remaining stop of every active trip.
+//    https://www3.septa.org/gtfsrt/septa-pa-us/Trip/rtTripUpdates.pb
+//  - BusSchedules JSON API: the next scheduled departures at a stop, with
+//    trip ids that match the realtime feed. Used for trips that are not
+//    running yet, and for the Broad Street Line, which has no realtime feed.
+//    https://www3.septa.org/api/BusSchedules/index.php?req1=<stop>&req2=<route>&req6=<n>
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { services, sections } = require('./config');
+
+const PORT = Number(process.env.PORT) || 8080;
+const TZ = 'America/New_York';
+const RT_URL = 'https://www3.septa.org/gtfsrt/septa-pa-us/Trip/rtTripUpdates.pb';
+const SCHED_URL = 'https://www3.septa.org/api/BusSchedules/index.php';
+const RT_TTL = 20_000;
+const SCHED_TTL = 60_000;
+
+// ---------------------------------------------------------------- protobuf
+// Minimal protobuf reader, enough for GTFS-realtime TripUpdates.
+
+function readFields(buf, start = 0, end = buf.length) {
+  const out = {};
+  let p = start;
+  const varint = () => {
+    let v = 0, mul = 1, b;
+    do { b = buf[p++]; v += (b & 0x7f) * mul; mul *= 128; } while (b & 0x80);
+    return v;
+  };
+  while (p < end) {
+    const key = varint();
+    const field = Math.floor(key / 8), wire = key & 7;
+    let val;
+    if (wire === 0) val = varint();
+    else if (wire === 2) { const len = varint(); val = [p, p + len]; p += len; }
+    else if (wire === 1) { val = null; p += 8; }
+    else if (wire === 5) { val = null; p += 4; }
+    else throw new Error('unsupported wire type ' + wire);
+    (out[field] ||= []).push(val);
+  }
+  return out;
+}
+const str = (buf, r) => (r ? buf.toString('utf8', r[0], r[1]) : undefined);
+const sub = (buf, r) => (r ? readFields(buf, r[0], r[1]) : {});
+const int64 = (v) => (v >= 2 ** 63 ? v - 2 ** 64 : v); // int64 is two's complement on the wire
+
+function parseTripUpdates(buf) {
+  const msg = readFields(buf);
+  const header = sub(buf, msg[1]?.[0]);
+  const trips = new Map();
+  for (const er of msg[2] || []) {
+    const ent = sub(buf, er);
+    if (!ent[3]) continue;
+    const tu = sub(buf, ent[3][0]);
+    const td = sub(buf, tu[1]?.[0]);
+    const tripId = str(buf, td[1]?.[0]);
+    if (!tripId) continue;
+    const veh = sub(buf, tu[3]?.[0]);
+    const stops = new Map();
+    for (const sr of tu[2] || []) {
+      const s = sub(buf, sr);
+      if ((s[5]?.[0] || 0) === 1) continue; // SKIPPED
+      const stopId = str(buf, s[4]?.[0]);
+      const arr = sub(buf, s[2]?.[0]);
+      const dep = sub(buf, s[3]?.[0]);
+      const t = int64(dep[2]?.[0] || 0) || int64(arr[2]?.[0] || 0);
+      if (stopId && t) stops.set(stopId, t * 1000);
+    }
+    trips.set(tripId, {
+      tripId,
+      route: str(buf, td[5]?.[0]),
+      canceled: (td[4]?.[0] || 0) === 3,
+      vehicle: str(buf, veh[2]?.[0]) || str(buf, veh[1]?.[0]),
+      stops,
+    });
+  }
+  return { timestamp: (header[3]?.[0] || 0) * 1000, trips };
+}
+
+// ---------------------------------------------------------------- fetching
+
+async function fetchWithTimeout(url, ms = 10_000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'septa-commute-board/1.0' } });
+    if (!res.ok) throw new Error(`${res.status} from ${url}`);
+    return res;
+  } finally { clearTimeout(timer); }
+}
+
+// Cache with in-flight de-duplication; serves the last good value on error.
+const cache = new Map();
+async function cached(key, ttl, load) {
+  const now = Date.now();
+  let e = cache.get(key);
+  if (e && e.value !== undefined && now - e.at < ttl) return e.value;
+  if (e?.pending) return e.pending;
+  e ||= {};
+  cache.set(key, e);
+  e.pending = load().then(
+    (value) => { e.value = value; e.at = Date.now(); e.pending = null; return value; },
+    (err) => {
+      e.pending = null;
+      console.error(new Date().toISOString(), key, err.message);
+      if (e.value !== undefined) return e.value;
+      throw err;
+    });
+  return e.pending;
+}
+
+const getRealtime = () => cached('rt', RT_TTL, async () => {
+  const res = await fetchWithTimeout(RT_URL);
+  return parseTripUpdates(Buffer.from(await res.arrayBuffer()));
+});
+
+// Wall-clock time in Philadelphia -> epoch ms.
+const tzFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+});
+function tzOffset(ts) {
+  const p = Object.fromEntries(tzFmt.formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
+  return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ts;
+}
+function localToEpoch(y, mo, d, h, mi) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  let ts = guess - tzOffset(guess);
+  ts = guess - tzOffset(ts);
+  return ts;
+}
+// "12/18/26 06:50 pm"
+function parseSeptaDate(s) {
+  const m = /^(\d+)\/(\d+)\/(\d+)\s+(\d+):(\d+)\s*([ap])m$/i.exec((s || '').trim());
+  if (!m) return null;
+  let h = +m[4] % 12;
+  if (m[6].toLowerCase() === 'p') h += 12;
+  return localToEpoch(2000 + +m[3], +m[1], +m[2], h, +m[5]);
+}
+
+function getSchedule(stopId, route, n = 8) {
+  return cached(`s:${stopId}:${route}:${n}`, SCHED_TTL, async () => {
+    const url = `${SCHED_URL}?req1=${encodeURIComponent(stopId)}&req2=${encodeURIComponent(route)}&req6=${n}`;
+    const data = await (await fetchWithTimeout(url)).json();
+    const list = Array.isArray(data) ? [] : (data[route] || []);
+    return list
+      .map((x) => ({ trip: String(x.trip_id), route, t: parseSeptaDate(x.DateCalender), dest: x.DirectionDesc }))
+      .filter((x) => x.t);
+  });
+}
+
+// ---------------------------------------------------------------- logic
+
+// Next departures at a service's anchor stop, merging realtime + schedule.
+async function departures(svc, limit = 4) {
+  const now = Date.now();
+  const [rt, ...scheds] = await Promise.all([
+    svc.mode === 'subway' ? null : getRealtime().catch(() => null),
+    ...svc.routes.map((r) => getSchedule(svc.anchor, r).catch(() => [])),
+  ]);
+  const out = [];
+  if (rt) {
+    for (const trip of rt.trips.values()) {
+      if (!svc.routes.includes(trip.route) || trip.canceled) continue;
+      const t = trip.stops.get(svc.anchor);
+      if (t) out.push({ trip: trip.tripId, route: trip.route, t, live: true, vehicle: trip.vehicle });
+    }
+  }
+  const dest = {};
+  for (const list of scheds) {
+    for (const s of list) {
+      dest[s.trip] = s.dest;
+      // A trip in the realtime feed is either already counted, has passed
+      // this stop, or is canceled: in every case the schedule is moot.
+      if (rt?.trips.has(s.trip)) continue;
+      out.push({ trip: s.trip, route: s.route, t: s.t, live: false });
+    }
+  }
+  for (const d of out) {
+    if (dest[d.trip]) d.dest = dest[d.trip];
+  }
+  return out.filter((d) => d.t > now - 30_000).sort((a, b) => a.t - b.t).slice(0, limit);
+}
+
+async function board() {
+  const ids = Object.keys(services);
+  const results = await Promise.all(ids.map((id) => departures(services[id]).catch(() => null)));
+  const deps = Object.fromEntries(ids.map((id, i) => [id, results[i]]));
+  return {
+    now: Date.now(),
+    sections: sections.map((sec) => ({
+      ...sec,
+      groups: sec.groups.map((g) => ({
+        title: g.title,
+        services: g.services.map((id) => publicService(id, deps[id])),
+      })),
+    })),
+  };
+}
+
+function publicService(id, deps) {
+  const s = services[id];
+  return {
+    id, routes: s.routes, routeLabel: s.routeLabel || s.routes.join('/'), mode: s.mode, color: s.color,
+    label: s.label, towards: s.towards, stopName: s.stopName,
+    error: deps === null,
+    deps: deps || [],
+  };
+}
+
+// Times at the stops around the anchor for the next few trips.
+async function detail(id) {
+  const svc = services[id];
+  if (!svc) return null;
+  const deps = await departures(svc, 3);
+  const rt = deps.some((d) => d.live) ? await getRealtime().catch(() => null) : null;
+  const anchorIdx = svc.window.findIndex(([sid]) => sid === svc.anchor);
+  const needSched = deps.some((d) => !d.live);
+  const schedAt = {};
+  if (needSched) {
+    await Promise.all(svc.window.flatMap(([sid]) => svc.routes.map(async (r) => {
+      const list = await getSchedule(sid, r, 10).catch(() => []);
+      for (const s of list) (schedAt[sid] ||= {})[s.trip] = s.t;
+    })));
+  }
+  const trips = deps.map((d) => {
+    const times = svc.window.map(([sid], i) => {
+      let t = null;
+      if (d.live) t = rt?.trips.get(d.trip)?.stops.get(sid) ?? null;
+      else t = schedAt[sid]?.[d.trip] ?? null;
+      if (t === null && i < anchorIdx) return 'passed';
+      return t;
+    });
+    return { trip: d.trip, route: d.route, live: d.live, dest: d.dest, vehicle: d.vehicle, times };
+  });
+  return {
+    now: Date.now(),
+    service: publicService(id, deps),
+    stops: svc.window.map(([sid, name]) => ({ id: sid, name, anchor: sid === svc.anchor })),
+    trips,
+  };
+}
+
+// ---------------------------------------------------------------- http
+
+const PUBLIC = path.join(__dirname, 'public');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+
+function sendJson(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true });
+    if (url.pathname === '/api/board') return sendJson(res, 200, await board());
+    if (url.pathname === '/api/detail') {
+      const d = await detail(url.searchParams.get('id'));
+      return d ? sendJson(res, 200, d) : sendJson(res, 404, { error: 'unknown service' });
+    }
+    let file = url.pathname === '/' ? '/index.html' : url.pathname;
+    file = path.normalize(file).replace(/^(\.\.[/\\])+/, '');
+    const full = path.join(PUBLIC, file);
+    if (!full.startsWith(PUBLIC + path.sep)) return sendJson(res, 404, { error: 'not found' });
+    fs.readFile(full, (err, data) => {
+      if (err) return sendJson(res, 404, { error: 'not found' });
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(full)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      res.end(data);
+    });
+  } catch (err) {
+    console.error(err);
+    sendJson(res, 502, { error: 'upstream error' });
+  }
+});
+
+if (require.main === module) {
+  server.listen(PORT, () => console.log(`listening on :${PORT}`));
+}
+
+module.exports = { parseTripUpdates, parseSeptaDate, departures, detail, board };

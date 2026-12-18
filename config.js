@@ -1,0 +1,144 @@
+// Which services show up on the page, and where.
+//
+// Stop ids come from SEPTA's GTFS feed (route_stops.txt in google_bus.zip,
+// https://www3.septa.org/developer/gtfs_public.zip). Each service has an
+// `anchor` stop (the one the big "N min" number is for) and a `window` of
+// stops around it, in travel order, shown when the service is tapped.
+
+const BUS = '#2a2a2a';
+const BSL = '#F26100';
+
+const services = {
+  // ---- Going to school: around 17th & Spring Garden ----
+  'school-2-nb': {
+    routes: ['2'], mode: 'bus', color: BUS,
+    label: 'Northbound', towards: 'Pulaski-Hunting Park', stopName: '16th & Spring Garden',
+    anchor: '13188',
+    window: [
+      ['3057', '16th & Race'], ['2657', '16th & Callowhill'], ['3036', '16th & Hamilton'],
+      ['13188', '16th & Spring Garden'],
+      ['31769', '16th & Green'], ['3035', '16th & Mt Vernon'], ['26148', '16th & Wallace'],
+    ],
+  },
+  'school-bsl-nb': {
+    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Spring Garden station',
+    anchor: '32143',
+    window: [
+      ['32140', 'Walnut-Locust'], ['33030', 'City Hall'], ['32142', 'Race-Vine'],
+      ['32143', 'Spring Garden'],
+      ['32146', 'Fairmount'], ['32147', 'Girard'], ['32148', 'Cecil B. Moore'],
+    ],
+  },
+  'school-2-sb': {
+    routes: ['2'], mode: 'bus', color: BUS,
+    label: 'Southbound', towards: '20th-Johnston', stopName: '17th & Spring Garden',
+    anchor: '33',
+    window: [
+      ['31592', '17th & North'], ['2727', '17th & Wallace'], ['2681', '17th & Green'],
+      ['33', '17th & Spring Garden'],
+      ['2682', '17th & Hamilton'], ['3081', '17th & Callowhill'], ['24172', '17th & Franklin Town Blvd'],
+    ],
+  },
+  'school-bsl-sb': {
+    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
+    label: 'Southbound', towards: 'NRG', stopName: 'Spring Garden station',
+    anchor: '1279',
+    window: [
+      ['1277', 'Cecil B. Moore'], ['20966', 'Girard'], ['1278', 'Fairmount'],
+      ['1279', 'Spring Garden'],
+      ['1280', 'Race-Vine'], ['33029', 'City Hall'], ['1282', 'Walnut-Locust'],
+    ],
+  },
+  'school-43-eb': {
+    routes: ['43'], mode: 'bus', color: BUS,
+    label: 'Eastbound', towards: 'Richmond-Cumberland', stopName: 'Spring Garden & 17th',
+    anchor: '22020',
+    window: [
+      ['22017', 'Spring Garden & 20th'], ['22019', 'Spring Garden & 19th'], ['22018', 'Spring Garden & 18th'],
+      ['22020', 'Spring Garden & 17th'],
+      ['22021', 'Spring Garden & 16th'], ['22022', 'Spring Garden & 15th'], ['681', 'Spring Garden & Broad'],
+    ],
+  },
+  'school-43-wb': {
+    routes: ['43'], mode: 'bus', color: BUS,
+    label: 'Westbound', towards: '50th-Parkside', stopName: 'Spring Garden & 18th',
+    anchor: '22051',
+    window: [
+      ['22048', 'Spring Garden & 15th'], ['22049', 'Spring Garden & 16th'], ['20412', 'Spring Garden & 17th'],
+      ['22051', 'Spring Garden & 18th'],
+      ['22052', 'Spring Garden & 19th'], ['22053', 'Spring Garden & 20th'], ['22054', 'Spring Garden & 21st'],
+    ],
+  },
+
+  // ---- Going home: around Broad & Montgomery (Beasley School of Law) ----
+  'home-2-sb': {
+    routes: ['2'], mode: 'bus', color: BUS,
+    label: 'Southbound', towards: '20th-Johnston', stopName: '17th & Montgomery',
+    anchor: '2697',
+    window: [
+      ['2672', '17th & Diamond'], ['2701', '17th & Norris'], ['3079', '17th & Berks'],
+      ['2697', '17th & Montgomery'],
+      ['2665', '17th & Cecil B Moore'], ['2704', '17th & Oxford'], ['2686', '17th & Jefferson'],
+    ],
+  },
+  'home-bsl-sb': {
+    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
+    label: 'Southbound', towards: 'NRG', stopName: 'Cecil B. Moore station',
+    anchor: '1277',
+    window: [
+      ['142', 'Allegheny'], ['2439', 'North Philadelphia'], ['1276', 'Susquehanna-Dauphin'],
+      ['1277', 'Cecil B. Moore'],
+      ['20966', 'Girard'], ['1278', 'Fairmount'], ['1279', 'Spring Garden'],
+    ],
+  },
+  'home-2-nb': {
+    routes: ['2'], mode: 'bus', color: BUS,
+    label: 'Northbound', towards: 'Pulaski-Hunting Park', stopName: '16th & Montgomery',
+    anchor: '3047',
+    window: [
+      ['3038', '16th & Jefferson'], ['3053', '16th & Oxford'], ['2659', '16th & Cecil B Moore'],
+      ['3047', '16th & Montgomery'],
+      ['2655', '16th & Berks'], ['3051', '16th & Norris'], ['3028', '16th & Diamond'],
+    ],
+  },
+  'home-bsl-nb': {
+    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Cecil B. Moore station',
+    anchor: '32148',
+    window: [
+      ['32143', 'Spring Garden'], ['32146', 'Fairmount'], ['32147', 'Girard'],
+      ['32148', 'Cecil B. Moore'],
+      ['32149', 'Susquehanna-Dauphin'], ['32150', 'North Philadelphia'], ['32151', 'Allegheny'],
+    ],
+  },
+  'home-broad-sb': {
+    routes: ['4', '16'], mode: 'bus', color: BUS, routeLabel: '4/16',
+    label: 'Southbound on Broad', towards: 'City Hall / Broad-Pattison', stopName: 'Broad & Montgomery',
+    anchor: '17161',
+    window: [
+      ['17158', 'Broad & Diamond'], ['17159', 'Broad & Norris'], ['17160', 'Broad & Berks'],
+      ['17161', 'Broad & Montgomery'],
+      ['17162', 'Broad & Cecil B Moore'], ['5273', 'Broad & Oxford'], ['17163', 'Broad & Jefferson'],
+    ],
+  },
+};
+
+const sections = [
+  {
+    id: 'school', title: 'Going to school', subtitle: 'from 17th & Spring Garden',
+    groups: [
+      { title: "Rachel's daily drivers", services: ['school-2-nb', 'school-bsl-nb'] },
+      { title: 'Other departures', services: ['school-43-eb', 'school-43-wb', 'school-2-sb', 'school-bsl-sb'] },
+    ],
+  },
+  {
+    id: 'home', title: 'Going home', subtitle: 'from Beasley School of Law',
+    groups: [
+      { title: "Rachel's daily drivers", services: ['home-2-sb', 'home-bsl-sb'] },
+      { title: 'Other departures', services: ['home-broad-sb', 'home-2-nb', 'home-bsl-nb'] },
+    ],
+  },
+];
+
+module.exports = { services, sections };

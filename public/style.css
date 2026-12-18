@@ -1,0 +1,94 @@
+:root {
+  --bg: #f4f2ee;
+  --card: #ffffff;
+  --text: #1a1a1a;
+  --muted: #6b6b6b;
+  --line: #e3e0da;
+  --accent: #F26100;
+  --live: #1f9d55;
+  --anchor: #fff3e8;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111111;
+    --card: #1c1c1c;
+    --text: #f2f2f2;
+    --muted: #9a9a9a;
+    --line: #2e2e2e;
+    --live: #3ccf7a;
+    --anchor: #2c2017;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-tap-highlight-color: transparent;
+}
+header {
+  position: sticky; top: 0; z-index: 2;
+  background: var(--bg);
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs { display: flex; gap: 6px; background: var(--line); border-radius: 12px; padding: 4px; }
+.tabs button {
+  flex: 1; border: 0; border-radius: 9px; padding: 9px 6px;
+  font: inherit; font-weight: 600; color: var(--muted); background: transparent; cursor: pointer;
+}
+.tabs button[aria-selected="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.status { font-size: 12px; color: var(--muted); margin-top: 6px; text-align: center; }
+.status.stale { color: #c0392b; }
+main { padding: 6px 12px 12px; max-width: 640px; margin: 0 auto; }
+.subtitle { color: var(--muted); font-size: 14px; margin: 8px 4px 0; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 4px 8px; }
+.svc {
+  background: var(--card); border-radius: 14px; margin-bottom: 8px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.06); overflow: hidden;
+}
+.svc > button {
+  all: unset; box-sizing: border-box; width: 100%; cursor: pointer;
+  display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
+  padding: 12px 14px;
+}
+.badge {
+  min-width: 46px; height: 46px; padding: 0 8px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 20px; color: #fff;
+}
+.badge.small { font-size: 16px; }
+.what { min-width: 0; }
+.what .dir { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.what .dest { font-weight: 400; color: var(--muted); font-size: 14px; }
+.what .where { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.when { text-align: right; }
+.when .next { font-size: 26px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.when .next small { font-size: 13px; font-weight: 600; margin-left: 2px; }
+.when .then { color: var(--muted); font-size: 13px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.when .none { color: var(--muted); font-size: 14px; }
+.live-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--live);
+  vertical-align: middle; margin-right: 4px; animation: pulse 2s infinite;
+}
+.sched-mark { font-size: 10px; color: var(--muted); font-style: italic; vertical-align: super; margin-left: 1px; }
+@keyframes pulse { 50% { opacity: .35; } }
+.detail { border-top: 1px solid var(--line); padding: 8px 10px 12px; font-size: 14px; }
+.detail table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.detail th, .detail td { padding: 6px 4px; text-align: right; }
+.detail th:first-child, .detail td:first-child { text-align: left; }
+.detail thead th { font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+.detail tr.anchor td { background: var(--anchor); font-weight: 700; }
+.detail tr.anchor td:first-child { border-radius: 8px 0 0 8px; }
+.detail tr.anchor td:last-child { border-radius: 0 8px 8px 0; }
+.detail td .clock { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
+.detail td.passed, .detail td.na { color: var(--muted); font-style: italic; font-size: 12px; }
+.detail .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.detail .loading { color: var(--muted); }
+footer {
+  max-width: 640px; margin: 0 auto; padding: 10px 16px 28px;
+  color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px;
+}

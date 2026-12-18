@@ -1,0 +1,35 @@
+# SEPTA commute board
+
+A small mobile page with live SEPTA departures for Rachel's commute between
+17th & Spring Garden and Temple's Beasley School of Law. Live at
+https://septa.lenny.zone.
+
+- Two tabs: **To Temple** and **Going home** (picked by time of day, remembered for two hours when tapped).
+- Each tab has **Rachel's daily drivers** (Route 2 and the BSL) and **Other departures**
+  (the 43 on Spring Garden, the 4/16 on Broad, and the 2/BSL going the other way).
+- The big number is minutes until the next departure at the stop she uses. Tap a row to see
+  times at three stops before and after it for the next three trips.
+
+## Data
+
+No API key needed.
+
+- Buses: SEPTA's GTFS-realtime TripUpdates feed (`/gtfsrt/septa-pa-us/Trip/rtTripUpdates.pb`),
+  which has GPS-based predictions for every remaining stop of every running trip. Shown with a green dot.
+- Trips that have not started yet, and the whole Broad Street Line (SEPTA publishes no realtime
+  feed for it), come from the BusSchedules API and are marked "s" for scheduled.
+
+The server (`server.js`, no dependencies) caches the realtime feed for 20 s and schedules for 60 s.
+Stops are configured in `config.js`; ids come from `route_stops.txt` in SEPTA's GTFS
+(https://www3.septa.org/developer/gtfs_public.zip).
+
+## Run
+
+    node server.js        # http://localhost:8080
+
+## Deploy
+
+Runs on lenny.zone through the container dispenser as the `septa` app: a stock
+`node:22-alpine` container that downloads this repo at a pinned commit and starts
+`server.js` (see `deploy/start.sh`). To ship a new version, redeploy with `REF` set to the new commit.
+The `Dockerfile` builds the same thing as an image if that is ever preferred.
