@@ -137,3 +137,5 @@ footer {
 @keyframes spin { to { transform: rotate(360deg); } }
 .stop-note { display: block; font-size: 11px; color: var(--detour); font-weight: 600; }
 .detail .detour-note { color: var(--detour); font-weight: 600; }
+.what .where .stop.detour-stop { color: var(--alert); font-weight: 700; font-size: 14px; white-space: normal; }
+.usual { color: var(--muted); font-size: 12px; margin-top: 2px; }

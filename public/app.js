@@ -117,8 +117,10 @@ function renderService(svc) {
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
-        h('div', { class: 'where' }, h('span', { class: 'stop' }, svc.stopName), caution(svc)),
-        svc.impact && h('div', { class: 'impact' }, svc.impact),
+        h('div', { class: 'where' }, h('span', { class: 'stop' + (svc.usualStop ? ' detour-stop' : '') }, svc.stopName), caution(svc)),
+        svc.usualStop
+          ? h('div', { class: 'usual' }, `Detour · usually ${svc.usualStop}`)
+          : svc.impact && h('div', { class: 'impact' }, svc.impact),
       ),
       renderWhen(svc),
     ),
