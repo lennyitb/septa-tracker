@@ -162,4 +162,22 @@ const sections = [
   },
 ];
 
-module.exports = { services, sections };
+// Which alerts are "high priority": ones that touch the ends of the daily
+// commute on the daily-driver routes. An alert on one of these routes is
+// high priority when its text names a street or station near her stops, or
+// when it is a line-wide disruption (a suspension, severe delays, shuttle
+// buses). Everything else is shown as a caution triangle on the route.
+const commuteWatch = {
+  '2': {
+    // 16th/17th St near Spring Garden, and near Montgomery (Temple).
+    near: ['Spring Garden', 'Green', 'Hamilton', 'Callowhill', 'Mt\\.? Vernon', 'Mount Vernon',
+      'Montgomery', 'Cecil B\\.? Moore', 'Berks', 'Oxford', 'Norris', 'Diamond'],
+    disruptive: ['NO_SERVICE', 'REDUCED_SERVICE', 'SIGNIFICANT_DELAYS'],
+  },
+  B1: {
+    near: ['Spring Garden', 'Cecil B\\.? Moore'],
+    disruptive: ['NO_SERVICE', 'REDUCED_SERVICE', 'SIGNIFICANT_DELAYS', 'DETOUR'],
+  },
+};
+
+module.exports = { services, sections, commuteWatch };

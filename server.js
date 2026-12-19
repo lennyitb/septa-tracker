@@ -12,7 +12,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections } = require('./config');
+const { services, sections, commuteWatch } = require('./config');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
@@ -179,6 +179,24 @@ function htmlToText(html) {
     .trim();
 }
 
+// Compile the "near her stops" word lists once.
+const watch = Object.fromEntries(Object.entries(commuteWatch).map(([route, w]) => [route, {
+  near: new RegExp(`\\b(${w.near.join('|')})\\b`, 'i'),
+  disruptive: new Set(w.disruptive),
+}]));
+
+// Why an alert is high priority for the commute, or null.
+function priorityReason(a) {
+  for (const r of a.routes) {
+    const w = watch[r];
+    if (!w) continue;
+    if (a.type === 'ALERT' || a.severity === 'SEVERE' || w.disruptive.has(a.effect)) return 'disruption';
+    const m = w.near.exec(`${a.title || ''}\n${a.text}`);
+    if (m) return `mentions ${m[1]}`;
+  }
+  return null;
+}
+
 const PAGE_ROUTES = new Set(Object.values(services).flatMap((s) => s.routes));
 const TYPE_ORDER = { ALERT: 0, DETOUR: 1, ADVISORY: 2 };
 const SEVERITY_ORDER = { SEVERE: 0, WARNING: 1 };
@@ -196,6 +214,7 @@ async function alerts() {
       id: String(a.alert_id),
       type: a.type === 'DETOUR' || a.effect === 'DETOUR' ? 'DETOUR' : (a.type || 'ADVISORY'),
       severity: a.severity,
+      effect: a.effect,
       routes: (a.routes || []).filter((r) => PAGE_ROUTES.has(r)),
       allRoutes: (a.routes || []).length,
       title: htmlToText(a.subject) || null,
@@ -204,6 +223,7 @@ async function alerts() {
       end: parseAlertTime(a.end),
     }))
     .filter((a) => a.routes.length && (!a.start || a.start <= now) && (!a.end || a.end > now))
+    .map((a) => ({ ...a, priority: priorityReason(a) }))
     .sort((x, y) => (TYPE_ORDER[x.type] ?? 3) - (TYPE_ORDER[y.type] ?? 3)
       || (SEVERITY_ORDER[x.severity] ?? 2) - (SEVERITY_ORDER[y.severity] ?? 2)
       || (y.start || 0) - (x.start || 0));

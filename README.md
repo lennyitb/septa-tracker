@@ -7,7 +7,7 @@ https://septa.lenny.zone.
 - Two sections on one page: **From home** (17th & Spring Garden) and **From Temple** (Beasley School of Law) (whichever fits the time of day comes first).
 - Each section has **Daily drivers** (Route 2 and the BSL) and **Other departures**
   (the 43 on Spring Garden, the 33 on 19th/20th, the 4/16 on Broad, and the 2/BSL going the other way).
-- Banners at the top show SEPTA alerts, detours and advisories that are active now for the routes on the page, one per route (tap to read them). Rows for affected routes get a small Detour/Alert/Advisory tag.
+- High-priority alerts sit at the very top: ones on the 2 or BSL that name a street or station near her stops at either end, or that are line-wide disruptions (rules in `commuteWatch` in `config.js`). Every other active alert, detour or advisory is a small ⚠ on the affected rows (red if serious), with the full text when the row is tapped. Alerts that say NB/SB only mark rows going that way.
 - The big number is minutes until the next departure at the stop she uses. Tap a row to see
   times at three stops before and after it for the next three trips.
 

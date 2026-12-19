@@ -8,7 +8,6 @@ let data = null;        // last /api/board
 let lastOk = 0;         // when it arrived (local clock)
 let skew = 0;           // server clock - local clock
 const open = new Map(); // service id -> last /api/detail (or null while loading)
-const openAlerts = new Set(); // expanded alert banners (by route)
 
 const ROUTE_STYLE = { B1: { label: 'BSL', color: '#F26100' } };
 const routeLabel = (r) => ROUTE_STYLE[r]?.label || r;
@@ -99,10 +98,11 @@ function renderDetail(svc) {
   );
 }
 
-function chips(svc) {
-  const list = alertsFor(svc.routes);
-  const types = [...new Set(list.map((a) => a.type))].sort();
-  return types.map((t) => h('span', { class: 'chip ' + t.toLowerCase() }, TYPE_LABEL[t] || t));
+function caution(svc) {
+  const list = alertsFor(svc);
+  if (!list.length) return null;
+  const serious = list.some((a) => a.priority || a.type === 'ALERT' || a.severity === 'SEVERE');
+  return h('span', { class: 'caution' + (serious ? ' serious' : ''), title: `${list.length} notice${list.length === 1 ? '' : 's'} — tap for details` }, '⚠');
 }
 
 function renderService(svc) {
@@ -115,20 +115,27 @@ function renderService(svc) {
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
-        h('div', { class: 'where' }, h('span', { class: 'stop' }, svc.stopName), ...chips(svc)),
+        h('div', { class: 'where' }, h('span', { class: 'stop' }, svc.stopName), caution(svc)),
       ),
       renderWhen(svc),
     ),
     isOpen && renderDetail(svc),
-    isOpen && alertsFor(svc.routes).length > 0 && h('div', { class: 'detail-alerts' }, alertsFor(svc.routes).map(alertItem)),
+    isOpen && alertsFor(svc).length > 0 && h('div', { class: 'detail-alerts' }, [...alertsFor(svc)].sort((x, y) => !!y.priority - !!x.priority).map(alertItem)),
   );
 }
 
 // ---- alerts --------------------------------------------------------------
 
-const alertsFor = (routes) => (data?.alerts || []).filter((a) => a.routes.some((r) => routes.includes(r)));
+// Direction an alert is about, when its text says so ("SB via 17th", "Northbound platform").
+function alertDir(a) {
+  const t = `${a.title || ''} ${a.text}`;
+  const n = /\b(NB|Northbound)\b/i.test(t), s = /\b(SB|Southbound)\b/i.test(t);
+  return n === s ? null : n ? 'Northbound' : 'Southbound';
+}
+// Alerts for a service: same route, and not clearly about the other direction.
+const alertsFor = (svc) => (data?.alerts || []).filter((a) => a.routes.some((r) => svc.routes.includes(r))
+  && (!alertDir(a) || !/^(North|South)bound/.test(svc.label) || svc.label.startsWith(alertDir(a))));
 const until = (a) => (a.end ? 'until ' + new Date(a.end).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }) : 'until further notice');
-const plural = (n, w) => { w = w.toLowerCase(); return n === 1 ? `1 ${w}` : `${n} ${w.endsWith('y') ? w.slice(0, -1) + 'ies' : w + 's'}`; };
 
 function alertItem(a) {
   return h('div', { class: 'alert-item' },
@@ -139,35 +146,23 @@ function alertItem(a) {
   );
 }
 
-function summarize(list) {
-  const counts = {};
-  for (const a of list) counts[a.type] = (counts[a.type] || 0) + 1;
-  return Object.entries(counts).map(([t, n]) => plural(n, TYPE_LABEL[t] || t)).join(', ');
-}
-
-// One banner per route on the page that has something active.
-function renderAlertBanners() {
-  const order = [];
-  for (const sec of data.sections) for (const g of sec.groups) for (const svc of g.services) for (const r of svc.routes) if (!order.includes(r)) order.push(r);
-  const banners = order.map((r) => [r, alertsFor([r])]).filter(([, list]) => list.length);
-  if (!banners.length) return null;
-  return h('div', { class: 'alerts' }, banners.map(([r, list]) => {
-    const isOpen = openAlerts.has(r);
-    const worst = list.some((a) => a.type === 'ALERT' || a.severity === 'SEVERE') ? 'alert' : list.some((a) => a.type === 'DETOUR') ? 'detour' : 'advisory';
-    return h('div', { class: 'banner ' + worst },
-      h('button', { 'aria-expanded': String(isOpen), onclick: () => { isOpen ? openAlerts.delete(r) : openAlerts.add(r); render(); } },
-        h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r)),
-        h('span', { class: 'banner-text' }, h('b', null, summarize(list)), isOpen ? '' : ` · ${list[0].title || list[0].text}`),
-        h('span', { class: 'chev' }, isOpen ? '▴' : '▾'),
-      ),
-      isOpen && h('div', { class: 'banner-body' }, list.map(alertItem)),
-    );
-  }));
+// High-priority alerts (they hit her daily-driver stops) go at the very top,
+// fully shown. Everything else is a caution triangle on the route's rows.
+function renderPriorityBanners() {
+  const list = (data.alerts || []).filter((a) => a.priority);
+  if (!list.length) return null;
+  return h('div', { class: 'alerts' }, list.map((a) => h('div', { class: 'banner ' + (a.type === 'ALERT' || a.severity === 'SEVERE' ? 'alert' : 'detour') },
+    h('div', { class: 'banner-head' },
+      a.routes.map((r) => h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r))),
+      h('span', { class: 'kind ' + a.type.toLowerCase() }, TYPE_LABEL[a.type] || a.type),
+      h('b', null, a.title || ''), h('span', { class: 'until' }, ` · ${until(a)}`)),
+    h('div', { class: 'alert-text' }, a.text),
+  )));
 }
 
 function render() {
   if (!data) return;
-  boardEl.replaceChildren(...[renderAlertBanners(), ...sectionOrder(data.sections).map((sec) => [
+  boardEl.replaceChildren(...[renderPriorityBanners(), ...sectionOrder(data.sections).map((sec) => [
     h('div', { class: 'sec-head' }, h('h3', null, sec.title)),
     sec.groups.map((g) => [h('h2', null, g.title), g.services.map(renderService)]),
   ])].flat(Infinity).filter(Boolean));
