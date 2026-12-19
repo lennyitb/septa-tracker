@@ -116,6 +116,7 @@ function renderService(svc) {
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
         h('div', { class: 'where' }, h('span', { class: 'stop' }, svc.stopName), caution(svc)),
+        svc.impact && h('div', { class: 'impact' }, svc.impact),
       ),
       renderWhen(svc),
     ),
@@ -142,22 +143,28 @@ function alertItem(a) {
     h('div', { class: 'alert-title' },
       h('span', { class: 'kind ' + a.type.toLowerCase() }, TYPE_LABEL[a.type] || a.type),
       a.title || '', h('span', { class: 'until' }, ` · ${until(a)}`)),
+    a.headline && !a.priority && h('div', { class: 'alert-headline' }, a.headline),
     h('div', { class: 'alert-text' }, a.text),
   );
 }
 
 // High-priority alerts (they hit her daily-driver stops) go at the very top,
 // fully shown. Everything else is a caution triangle on the route's rows.
+const openBanners = new Set();
 function renderPriorityBanners() {
   const list = (data.alerts || []).filter((a) => a.priority);
   if (!list.length) return null;
-  return h('div', { class: 'alerts' }, list.map((a) => h('div', { class: 'banner ' + (a.type === 'ALERT' || a.severity === 'SEVERE' ? 'alert' : 'detour') },
-    h('div', { class: 'banner-head' },
-      a.routes.map((r) => h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r))),
-      h('span', { class: 'kind ' + a.type.toLowerCase() }, TYPE_LABEL[a.type] || a.type),
-      h('b', null, a.title || ''), h('span', { class: 'until' }, ` · ${until(a)}`)),
-    h('div', { class: 'alert-text' }, a.text),
-  )));
+  return h('div', { class: 'alerts' }, list.map((a) => {
+    const isOpen = openBanners.has(a.id);
+    return h('div', { class: 'banner ' + (a.type === 'ALERT' || a.severity === 'SEVERE' ? 'alert' : 'detour') },
+      h('button', { 'aria-expanded': String(isOpen), onclick: () => { isOpen ? openBanners.delete(a.id) : openBanners.add(a.id); render(); } },
+        h('span', { class: 'banner-routes' }, a.routes.map((r) => h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r)))),
+        h('span', { class: 'banner-headline' }, a.headline || a.title || a.text),
+        h('span', { class: 'chev' }, isOpen ? '▴' : '▾'),
+      ),
+      isOpen && h('div', { class: 'banner-body' }, alertItem(a)),
+    );
+  }));
 }
 
 function render() {

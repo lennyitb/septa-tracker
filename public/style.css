@@ -101,10 +101,16 @@ footer {
 .banner { border-radius: 12px; border-left: 4px solid var(--advisory); background: var(--advisory-bg); overflow: hidden; }
 .banner.detour { border-color: var(--detour); background: var(--detour-bg); }
 .banner.alert { border-color: var(--alert); background: var(--alert-bg); }
-.banner { padding: 10px 12px; font-size: 14px; }
-.banner-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-.banner-head .until { color: var(--muted); font-size: 12px; }
-.banner .kind { margin-right: 0; }
+.banner > button {
+  all: unset; box-sizing: border-box; width: 100%; cursor: pointer;
+  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 10px 12px;
+}
+.banner-routes { display: flex; gap: 4px; padding-top: 1px; }
+.banner-headline { font-weight: 700; font-size: 15px; }
+.chev { color: var(--muted); }
+.banner-body { padding: 0 12px 6px; }
+.alert-headline { font-weight: 600; margin-top: 3px; }
+.impact { color: var(--alert); font-size: 12px; font-weight: 600; margin-top: 2px; }
 .mini-badge { color: #fff; font-weight: 800; font-size: 13px; border-radius: 6px; padding: 2px 6px; min-width: 22px; text-align: center; }
 .alert-item { padding: 8px 0; border-top: 1px solid rgba(127,127,127,.2); font-size: 14px; }
 .alert-title { font-weight: 600; }
