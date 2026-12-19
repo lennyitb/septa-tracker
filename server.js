@@ -224,9 +224,10 @@ function explainSkip(d, svc) {
   const after = southbound ? 'south' : 'north';
   const turn = `turns off ${d.from} at ${d.at}, ${blocks(Math.abs(iStop - iTurn))} ${before} of ${cross}`;
   const passes = iBack >= 0 && (southbound ? iTurn < iStop && iStop < iBack : iTurn > iStop && iStop > iBack);
-  if (!passes) return { pickup: null, detail: `It ${turn}.` };
+  if (!passes) return { pickup: null, reroute: null, detail: `It ${turn}.` };
   return {
     pickup: `${parallel} & ${cross}`,
+    reroute: { from: d.from, at: d.at, parallel, back, southbound },
     detail: `It ${turn}, then runs down ${parallel} until ${back}, ${blocks(Math.abs(iBack - iStop))} ${after} of ${cross}.`.replace('runs down', southbound ? 'runs down' : 'runs up'),
   };
 }
@@ -248,6 +249,7 @@ function detourInfo(a) {
     impacts[id] = {
       skipped: true,
       pickup: ex?.pickup || null,
+      reroute: ex?.reroute || null,
       detail: ex?.detail || null,
       text: ex?.pickup ? `Detour: catch it at ${ex.pickup}` : `Detour: skips this stop (leaves ${d.from} at ${d.at})`,
     };
@@ -266,6 +268,31 @@ function detourInfo(a) {
     headline = `${d.dir} ${route} detoured off ${d.from} at ${d.at}${via}.`;
   }
   return { headline, detail, impacts };
+}
+
+// While a detour moves a service onto a parallel street, its stops on the page
+// move too: 17th & Norris becomes Broad & Norris. SEPTA's predictions still
+// follow the regular route, so times there are estimated from the time at the
+// same cross street on the regular route plus a couple of minutes for the jog.
+const DETOUR_EXTRA_MS = 2 * 60_000;
+
+function detouredStops(svc, rr) {
+  const iTurn = gridIdx(rr.at), iBack = gridIdx(rr.back);
+  return svc.window.map(([sid, name]) => {
+    const cross = name.split('&')[1]?.trim();
+    const i = cross ? gridIdx(cross) : -1;
+    if (i < 0) return { id: sid, name, moved: false };
+    if (i === iTurn) return { id: sid, name, moved: false, note: 'detour turns here' };
+    const between = rr.southbound ? iTurn < i && i < iBack : iBack < i && i < iTurn;
+    return between ? { id: sid, name: `${rr.parallel} & ${cross}`, moved: true } : { id: sid, name, moved: false };
+  });
+}
+
+async function reroutes() {
+  const list = await alerts().catch(() => []);
+  const out = {};
+  for (const a of list) for (const [id, imp] of Object.entries(a.impacts)) if (imp.reroute && !out[id]) out[id] = imp.reroute;
+  return out;
 }
 
 // Why an alert is high priority for the commute, or null.
@@ -361,6 +388,8 @@ async function board() {
   const deps = Object.fromEntries(ids.map((id, i) => [id, results[i]]));
   const impacts = {};
   for (const a of alertList || []) for (const [id, imp] of Object.entries(a.impacts)) impacts[id] ||= imp.text;
+  const rr = {};
+  for (const a of alertList || []) for (const [id, imp] of Object.entries(a.impacts)) if (imp.reroute) rr[id] ||= imp.reroute;
   return {
     now: Date.now(),
     alerts: alertList || [],
@@ -369,10 +398,23 @@ async function board() {
       ...sec,
       groups: sec.groups.map((g) => ({
         title: g.title,
-        services: g.services.map((id) => ({ ...publicService(id, deps[id]), impact: impacts[id] || null })),
+        services: g.services.map((id) => ({ ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
       })),
     })),
   };
+}
+
+function anchorName(id, rr) {
+  const svc = services[id];
+  return detouredStops(svc, rr).find((x) => x.id === svc.anchor).name;
+}
+
+// Departures at a stop the detour moved: shift the estimate and mark it.
+function shiftForDetour(id, deps, rr) {
+  if (!deps || !rr) return deps;
+  const svc = services[id];
+  if (!detouredStops(svc, rr).find((x) => x.id === svc.anchor).moved) return deps;
+  return deps.map((d) => ({ ...d, t: d.t + DETOUR_EXTRA_MS, approx: true }));
 }
 
 function publicService(id, deps) {
@@ -389,6 +431,8 @@ function publicService(id, deps) {
 async function detail(id) {
   const svc = services[id];
   if (!svc) return null;
+  const rr = (await reroutes())[id] || null;
+  const stopList = rr ? detouredStops(svc, rr) : svc.window.map(([sid, name]) => ({ id: sid, name, moved: false }));
   const deps = await departures(svc, 3);
   const rt = deps.some((d) => d.live) ? await getRealtime().catch(() => null) : null;
   const anchorIdx = svc.window.findIndex(([sid]) => sid === svc.anchor);
@@ -406,14 +450,15 @@ async function detail(id) {
       if (d.live) t = rt?.trips.get(d.trip)?.stops.get(sid) ?? null;
       else t = schedAt[sid]?.[d.trip] ?? null;
       if (t === null && i < anchorIdx) return 'passed';
-      return t;
+      return t !== null && stopList[i].moved ? t + DETOUR_EXTRA_MS : t;
     });
     return { trip: d.trip, route: d.route, live: d.live, dest: d.dest, vehicle: d.vehicle, times };
   });
   return {
     now: Date.now(),
-    service: publicService(id, deps),
-    stops: svc.window.map(([sid, name]) => ({ id: sid, name, anchor: sid === svc.anchor })),
+    service: publicService(id, shiftForDetour(id, deps, rr)),
+    detour: rr ? `Detour: ${rr.parallel} stops replace ${rr.from} between ${rr.at} and ${rr.back}. SEPTA's predictions follow the regular route, so times marked ~ are estimates.` : null,
+    stops: stopList.map((x) => ({ id: x.id, name: x.name, note: x.note || null, approx: x.moved, anchor: x.id === svc.anchor })),
     trips,
   };
 }

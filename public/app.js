@@ -31,9 +31,9 @@ function h(tag, attrs, ...kids) {
 const now = () => Date.now() + skew;
 const mins = (t) => Math.max(0, Math.floor((t - now()) / 60000));
 const clock = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M/, (_, a) => a.toLowerCase());
-function minsLabel(t) {
+function minsLabel(t, approx) {
   const m = mins(t);
-  return m === 0 ? 'Now' : m >= 60 ? clock(t) : String(m);
+  return (approx ? '~' : '') + (m === 0 ? 'Now' : m >= 60 ? clock(t) : String(m));
 }
 const shortWhen = (t) => (mins(t) >= 60 ? clock(t) : String(mins(t)));
 const mark = (d) => (d.live ? h('span', { class: 'live-dot', title: 'Live' }) : h('span', { class: 'sched-mark', title: 'Scheduled' }, 's'));
@@ -54,10 +54,10 @@ function renderWhen(svc) {
   const deps = svc.deps.filter((d) => d.t > now() - 30_000);
   if (!deps.length) return h('div', { class: 'when' }, h('div', { class: 'none' }, 'none soon'));
   const [first, ...rest] = deps;
-  const m = minsLabel(first.t);
+  const m = minsLabel(first.t, first.approx);
   return h('div', { class: 'when' },
-    h('div', { class: 'next' }, mark(first), m, m !== 'Now' && mins(first.t) < 60 && h('small', null, 'min')),
-    rest.length > 0 && h('div', { class: 'then' }, 'then ', rest.slice(0, 2).map((d) => shortWhen(d.t)).join(', ')),
+    h('div', { class: 'next' }, mark(first), m, mins(first.t) > 0 && mins(first.t) < 60 && h('small', null, 'min')),
+    rest.length > 0 && h('div', { class: 'then' }, 'then ', rest.slice(0, 2).map((d) => (d.approx ? '~' : '') + shortWhen(d.t)).join(', ')),
   );
 }
 
@@ -80,17 +80,19 @@ function renderDetail(svc) {
         det.trips.map((t) => h('th', null, mark(t), routeTag(svc, t), t.live && t.vehicle ? `#${t.vehicle}` : (t.live ? 'live' : 'sched'))),
       )),
       h('tbody', null, det.stops.map((s, i) => h('tr', { class: s.anchor ? 'anchor' : null },
-        h('td', null, s.name),
+        h('td', null, s.name, s.note && h('span', { class: 'stop-note' }, s.note)),
         det.trips.map((t) => {
           const v = t.times[i];
           if (v === 'passed') return h('td', { class: 'passed' }, 'passed');
           if (v == null) return h('td', { class: 'na' }, '—');
           const m = mins(v);
-          if (m >= 60) return h('td', null, clock(v));
-          return h('td', null, m === 0 ? 'Now' : `${m} min`, h('span', { class: 'clock' }, clock(v)));
+          const tilde = s.approx ? '~' : '';
+          if (m >= 60) return h('td', null, tilde + clock(v));
+          return h('td', null, tilde + (m === 0 ? 'Now' : `${m} min`), h('span', { class: 'clock' }, tilde + clock(v)));
         }),
       ))),
     ),
+    det.detour && h('div', { class: 'note detour-note' }, det.detour),
     h('div', { class: 'note' },
       anyLive && 'Live trips use SEPTA’s GPS predictions. ',
       anySched && (svc.mode === 'subway' ? 'SEPTA has no live tracking for the BSL, so these are scheduled times.' : 'Trips marked “s” are not tracked yet, so they show scheduled times.'),

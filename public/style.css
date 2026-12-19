@@ -135,3 +135,5 @@ footer {
 #ptr.ready span::before { transform: rotate(180deg); }
 #ptr.busy span::before { content: '↻'; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.stop-note { display: block; font-size: 11px; color: var(--detour); font-weight: 600; }
+.detail .detour-note { color: var(--detour); font-weight: 600; }
