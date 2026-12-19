@@ -147,14 +147,14 @@ const services = {
 
 const sections = [
   {
-    id: 'school', title: 'From home', subtitle: '17th & Spring Garden',
+    id: 'school', title: 'From home',
     groups: [
       { title: 'Daily drivers', services: ['school-2-nb', 'school-bsl-nb'] },
       { title: 'Other departures', services: ['school-43-eb', 'school-43-wb', 'school-33-sb', 'school-33-nb', 'school-2-sb', 'school-bsl-sb'] },
     ],
   },
   {
-    id: 'home', title: 'From Temple', subtitle: 'Beasley School of Law, Broad & Montgomery',
+    id: 'home', title: 'From Temple',
     groups: [
       { title: 'Daily drivers', services: ['home-2-sb', 'home-bsl-sb'] },
       { title: 'Other departures', services: ['home-broad-sb', 'home-2-nb', 'home-bsl-nb'] },
@@ -162,4 +162,33 @@ const sections = [
   },
 ];
 
-module.exports = { services, sections };
+// Which alerts are "high priority": ones that touch the ends of the daily
+// commute on the daily-driver routes. An alert on one of these routes is
+// high priority when its text names a street or station near her stops, or
+// when it is a line-wide disruption (a suspension, severe delays, shuttle
+// buses). Everything else is shown as a caution triangle on the route.
+const commuteWatch = {
+  '2': {
+    // 16th/17th St near Spring Garden, and near Montgomery (Temple).
+    near: ['Spring Garden', 'Green', 'Hamilton', 'Callowhill', 'Mt\\.? Vernon', 'Mount Vernon',
+      'Montgomery', 'Cecil B\\.? Moore', 'Berks', 'Oxford', 'Norris', 'Diamond'],
+    disruptive: ['NO_SERVICE', 'REDUCED_SERVICE', 'SIGNIFICANT_DELAYS'],
+  },
+  B1: {
+    near: ['Spring Garden', 'Cecil B\\.? Moore'],
+    disruptive: ['NO_SERVICE', 'REDUCED_SERVICE', 'SIGNIFICANT_DELAYS', 'DETOUR'],
+  },
+};
+
+// East-west cross streets in north-to-south order along the 16th/17th/Broad
+// corridor (from SEPTA's stop lists for the 2 and the 4). Used to explain
+// detours in blocks: "turns at Diamond, 3 blocks north of Montgomery".
+const crossStreets = [
+  'Lehigh', 'Huntingdon', 'Cumberland', 'York', 'Dauphin', 'Susquehanna', 'Diamond', 'Norris', 'Berks',
+  'Montgomery', 'Cecil B Moore', 'Oxford', 'Jefferson', 'Master', 'Thompson', 'Girard', 'Poplar', 'Parrish',
+  'Brown', 'Fairmount', 'Wallace', 'Mt Vernon', 'Green', 'Spring Garden', 'Hamilton', 'Callowhill', 'Vine',
+];
+// Streets that run north-south through that corridor.
+const avenues = ['Broad', '15th', '16th', '17th', '18th', '19th', '20th'];
+
+module.exports = { services, sections, commuteWatch, crossStreets, avenues };

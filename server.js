@@ -12,14 +12,16 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections } = require('./config');
+const { services, sections, commuteWatch, crossStreets, avenues } = require('./config');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
 const RT_URL = 'https://www3.septa.org/gtfsrt/septa-pa-us/Trip/rtTripUpdates.pb';
 const SCHED_URL = 'https://www3.septa.org/api/BusSchedules/index.php';
+const ALERTS_URL = 'https://www3.septa.org/api/v2/alerts/';
 const RT_TTL = 20_000;
 const SCHED_TTL = 60_000;
+const ALERTS_TTL = 120_000;
 
 // ---------------------------------------------------------------- protobuf
 // Minimal protobuf reader, enough for GTFS-realtime TripUpdates.
@@ -127,8 +129,8 @@ function tzOffset(ts) {
   const p = Object.fromEntries(tzFmt.formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
   return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ts;
 }
-function localToEpoch(y, mo, d, h, mi) {
-  const guess = Date.UTC(y, mo - 1, d, h, mi);
+function localToEpoch(y, mo, d, h, mi, sec = 0) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi, sec);
   let ts = guess - tzOffset(guess);
   ts = guess - tzOffset(ts);
   return ts;
@@ -153,6 +155,168 @@ function getSchedule(stopId, route, n = 8) {
   });
 }
 
+// ---------------------------------------------------------------- alerts
+// SEPTA's v2 alerts API returns alerts, advisories and detours for every
+// mode, each tagged with the route ids it applies to. Times are Philly local.
+
+// "2026-12-18 18:07:00.000"
+function parseAlertTime(s) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?/.exec(s || '');
+  return m ? localToEpoch(+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0)) : null;
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…' };
+function htmlToText(html) {
+  return (html || '')
+    .replace(/<\s*(br|\/p|\/li|\/h\d|\/div)[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => {
+      if (e[0] === '#') return String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1));
+      return ENTITIES[e.toLowerCase()] ?? m;
+    })
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+}
+
+// Compile the "near her stops" word lists once.
+const watch = Object.fromEntries(Object.entries(commuteWatch).map(([route, w]) => [route, {
+  near: new RegExp(`\\b(${w.near.join('|')})\\b`, 'i'),
+  disruptive: new Set(w.disruptive),
+}]));
+
+// ---- detour headlines
+// SEPTA detour text reads like "24/7 until 11:59pm, on 12/31/26, SB via 17th,
+// Left on Diamond, Right on Broad, Right on Fairmount, Reg Rte". Pull out the
+// direction, the street the bus leaves, where it turns off, and the streets it
+// uses instead; then check that against each service's stops to say whether
+// the stop on the page is skipped.
+const DIR_WORD = { NB: 'Northbound', SB: 'Southbound', EB: 'Eastbound', WB: 'Westbound' };
+const DAILY = new Set(sections.flatMap((sec) => sec.groups[0].services));
+const cleanStreet = (x) => x.replace(/\b(St|Street|Ave?|Avenue|Blvd)\b\.?/gi, '').replace(/\s+/g, ' ').trim();
+const listJoin = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+function parseDetour(text) {
+  const m = /\b(NB|SB|EB|WB)\s+via\s+([^,]+),((?:\s*(?:Left|Right)\s+on\s+[^,]+,?)+)/i.exec(text || '');
+  if (!m) return null;
+  const turns = [...m[3].matchAll(/(?:Left|Right)\s+on\s+([^,]+)/gi)].map((x) => cleanStreet(x[1])).filter(Boolean);
+  if (!turns.length) return null;
+  return { dir: DIR_WORD[m[1].toUpperCase()], from: cleanStreet(m[2]), at: turns[0], via: turns.slice(1) };
+}
+
+const norm = (x) => x.toLowerCase().replace(/\./g, '').replace(/\bmount\b/, 'mt').replace(/\s+/g, ' ').trim();
+const gridIdx = (street) => crossStreets.findIndex((c) => norm(c) === norm(street));
+const isAvenue = (street) => avenues.some((x) => norm(x) === norm(street));
+const blocks = (n) => `${n} block${n === 1 ? '' : 's'}`;
+
+// For a service whose stop the detour skips: where to catch the bus instead,
+// and how far the turns are from the usual stop, in blocks.
+function explainSkip(d, svc) {
+  const anchorName = svc.window.find(([sid]) => sid === svc.anchor)[1];
+  const cross = anchorName.split('&')[1]?.trim();
+  const iStop = cross ? gridIdx(cross) : -1;
+  const iTurn = gridIdx(d.at);
+  const [parallel, back] = d.via;
+  const iBack = back ? gridIdx(back) : -1;
+  if (iStop < 0 || iTurn < 0 || !parallel || !isAvenue(parallel)) return null;
+  const southbound = d.dir === 'Southbound';
+  const before = southbound ? 'north' : 'south';
+  const after = southbound ? 'south' : 'north';
+  const turn = `turns off ${d.from} at ${d.at}, ${blocks(Math.abs(iStop - iTurn))} ${before} of ${cross}`;
+  const passes = iBack >= 0 && (southbound ? iTurn < iStop && iStop < iBack : iTurn > iStop && iStop > iBack);
+  if (!passes) return { pickup: null, detail: `It ${turn}.` };
+  return {
+    pickup: `${parallel} & ${cross}`,
+    detail: `It ${turn}, then runs down ${parallel} until ${back}, ${blocks(Math.abs(iBack - iStop))} ${after} of ${cross}.`.replace('runs down', southbound ? 'runs down' : 'runs up'),
+  };
+}
+
+function detourInfo(a) {
+  const d = a.type === 'DETOUR' ? parseDetour(a.text) : null;
+  if (!d) return null;
+  const route = a.routes.map((r) => (r === 'B1' ? 'BSL' : r)).join('/');
+  const impacts = {};
+  for (const [id, svc] of Object.entries(services)) {
+    if (!svc.routes.some((r) => a.routes.includes(r)) || svc.label !== d.dir) continue;
+    const anchor = svc.window.findIndex(([sid]) => sid === svc.anchor);
+    const leave = svc.window.findIndex(([, name]) => {
+      const n = name.toLowerCase();
+      return n.includes(d.from.toLowerCase()) && n.includes(d.at.toLowerCase());
+    });
+    if (leave < 0 || leave > anchor) continue;
+    const ex = explainSkip(d, svc);
+    impacts[id] = {
+      skipped: true,
+      pickup: ex?.pickup || null,
+      detail: ex?.detail || null,
+      text: ex?.pickup ? `Detour: catch it at ${ex.pickup}` : `Detour: skips this stop (leaves ${d.from} at ${d.at})`,
+    };
+  }
+  const hit = Object.keys(impacts).find((id) => DAILY.has(id)) || Object.keys(impacts)[0];
+  const imp = hit && impacts[hit];
+  const via = d.via.length ? ` and runs via ${listJoin(d.via)}` : '';
+  let headline, detail = null;
+  if (imp?.pickup) {
+    headline = `${d.dir} ${route}: catch it at ${imp.pickup}, not ${services[hit].stopName}.`;
+    detail = imp.detail;
+  } else if (imp) {
+    headline = `${d.dir} ${route} skips ${services[hit].stopName}.`;
+    detail = imp.detail || `It turns off ${d.from} at ${d.at}${via}.`;
+  } else {
+    headline = `${d.dir} ${route} detoured off ${d.from} at ${d.at}${via}.`;
+  }
+  return { headline, detail, impacts };
+}
+
+// Why an alert is high priority for the commute, or null.
+function priorityReason(a) {
+  if (Object.keys(a.impacts || {}).some((id) => DAILY.has(id))) return 'skips her stop';
+  for (const r of a.routes) {
+    const w = watch[r];
+    if (!w) continue;
+    if (a.type === 'ALERT' || a.severity === 'SEVERE' || w.disruptive.has(a.effect)) return 'disruption';
+    const m = w.near.exec(`${a.title || ''}\n${a.text}`);
+    if (m) return `mentions ${m[1]}`;
+  }
+  return null;
+}
+
+const PAGE_ROUTES = new Set(Object.values(services).flatMap((s) => s.routes));
+const TYPE_ORDER = { ALERT: 0, DETOUR: 1, ADVISORY: 2 };
+const SEVERITY_ORDER = { SEVERE: 0, WARNING: 1 };
+
+const getAllAlerts = () => cached('alerts', ALERTS_TTL, async () => {
+  const data = await (await fetchWithTimeout(ALERTS_URL)).json();
+  return Array.isArray(data) ? data : [];
+});
+
+async function alerts() {
+  const now = Date.now();
+  const list = await getAllAlerts();
+  return list
+    .map((a) => ({
+      id: String(a.alert_id),
+      type: a.type === 'DETOUR' || a.effect === 'DETOUR' ? 'DETOUR' : (a.type || 'ADVISORY'),
+      severity: a.severity,
+      effect: a.effect,
+      routes: (a.routes || []).filter((r) => PAGE_ROUTES.has(r)),
+      allRoutes: (a.routes || []).length,
+      title: htmlToText(a.subject) || null,
+      text: htmlToText(a.message),
+      start: parseAlertTime(a.start),
+      end: parseAlertTime(a.end),
+    }))
+    .filter((a) => a.routes.length && (!a.start || a.start <= now) && (!a.end || a.end > now))
+    .map((a) => {
+      const det = detourInfo(a);
+      const b = { ...a, headline: det?.headline || null, headlineDetail: det?.detail || null, impacts: det?.impacts || {} };
+      return { ...b, priority: priorityReason(b) };
+    })
+    .sort((x, y) => (TYPE_ORDER[x.type] ?? 3) - (TYPE_ORDER[y.type] ?? 3)
+      || (SEVERITY_ORDER[x.severity] ?? 2) - (SEVERITY_ORDER[y.severity] ?? 2)
+      || (y.start || 0) - (x.start || 0));
+}
+
 // ---------------------------------------------------------------- logic
 
 // Next departures at a service's anchor stop, merging realtime + schedule.
@@ -174,9 +338,11 @@ async function departures(svc, limit = 4) {
   for (const list of scheds) {
     for (const s of list) {
       dest[s.trip] = s.dest;
-      // A trip in the realtime feed is either already counted, has passed
-      // this stop, or is canceled: in every case the schedule is moot.
-      if (rt?.trips.has(s.trip)) continue;
+      // A tracked trip in the realtime feed is either already counted or has
+      // passed this stop, and a canceled one isn't coming: in those cases the
+      // schedule is moot. Trips listed with no predictions yet keep it.
+      const rtTrip = rt?.trips.get(s.trip);
+      if (rtTrip && (rtTrip.canceled || rtTrip.stops.size)) continue;
       out.push({ trip: s.trip, route: s.route, t: s.t, live: false });
     }
   }
@@ -188,15 +354,22 @@ async function departures(svc, limit = 4) {
 
 async function board() {
   const ids = Object.keys(services);
-  const results = await Promise.all(ids.map((id) => departures(services[id]).catch(() => null)));
+  const [alertList, ...results] = await Promise.all([
+    alerts().catch(() => null),
+    ...ids.map((id) => departures(services[id]).catch(() => null)),
+  ]);
   const deps = Object.fromEntries(ids.map((id, i) => [id, results[i]]));
+  const impacts = {};
+  for (const a of alertList || []) for (const [id, imp] of Object.entries(a.impacts)) impacts[id] ||= imp.text;
   return {
     now: Date.now(),
+    alerts: alertList || [],
+    alertsError: alertList === null,
     sections: sections.map((sec) => ({
       ...sec,
       groups: sec.groups.map((g) => ({
         title: g.title,
-        services: g.services.map((id) => publicService(id, deps[id])),
+        services: g.services.map((id) => ({ ...publicService(id, deps[id]), impact: impacts[id] || null })),
       })),
     })),
   };
@@ -283,4 +456,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log(`listening on :${PORT}`));
 }
 
-module.exports = { parseTripUpdates, parseSeptaDate, departures, detail, board };
+module.exports = { parseTripUpdates, parseSeptaDate, departures, detail, board, alerts, htmlToText };

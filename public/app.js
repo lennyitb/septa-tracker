@@ -9,6 +9,11 @@ let lastOk = 0;         // when it arrived (local clock)
 let skew = 0;           // server clock - local clock
 const open = new Map(); // service id -> last /api/detail (or null while loading)
 
+const ROUTE_STYLE = { B1: { label: 'BSL', color: '#F26100' } };
+const routeLabel = (r) => ROUTE_STYLE[r]?.label || r;
+const routeColor = (r) => ROUTE_STYLE[r]?.color || '#2a2a2a';
+const TYPE_LABEL = { ALERT: 'Alert', DETOUR: 'Detour', ADVISORY: 'Advisory' };
+
 // ---- helpers -------------------------------------------------------------
 
 function h(tag, attrs, ...kids) {
@@ -93,6 +98,13 @@ function renderDetail(svc) {
   );
 }
 
+function caution(svc) {
+  const list = alertsFor(svc);
+  if (!list.length) return null;
+  const serious = list.some((a) => a.priority || a.type === 'ALERT' || a.severity === 'SEVERE');
+  return h('span', { class: 'caution' + (serious ? ' serious' : ''), title: `${list.length} notice${list.length === 1 ? '' : 's'} — tap for details` }, '⚠');
+}
+
 function renderService(svc) {
   const isOpen = open.has(svc.id);
   const first = svc.deps[0];
@@ -103,20 +115,64 @@ function renderService(svc) {
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
-        h('div', { class: 'where' }, svc.stopName),
+        h('div', { class: 'where' }, h('span', { class: 'stop' }, svc.stopName), caution(svc)),
+        svc.impact && h('div', { class: 'impact' }, svc.impact),
       ),
       renderWhen(svc),
     ),
     isOpen && renderDetail(svc),
+    isOpen && alertsFor(svc).length > 0 && h('div', { class: 'detail-alerts' }, [...alertsFor(svc)].sort((x, y) => !!y.priority - !!x.priority).map(alertItem)),
   );
+}
+
+// ---- alerts --------------------------------------------------------------
+
+// Direction an alert is about, when its text says so ("SB via 17th", "Northbound platform").
+function alertDir(a) {
+  const t = `${a.title || ''} ${a.text}`;
+  const n = /\b(NB|Northbound)\b/i.test(t), s = /\b(SB|Southbound)\b/i.test(t);
+  return n === s ? null : n ? 'Northbound' : 'Southbound';
+}
+// Alerts for a service: same route, and not clearly about the other direction.
+const alertsFor = (svc) => (data?.alerts || []).filter((a) => a.routes.some((r) => svc.routes.includes(r))
+  && (!alertDir(a) || !/^(North|South)bound/.test(svc.label) || svc.label.startsWith(alertDir(a))));
+const until = (a) => (a.end ? 'until ' + new Date(a.end).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }) : 'until further notice');
+
+function alertItem(a) {
+  return h('div', { class: 'alert-item' },
+    h('div', { class: 'alert-title' },
+      h('span', { class: 'kind ' + a.type.toLowerCase() }, TYPE_LABEL[a.type] || a.type),
+      a.title || '', h('span', { class: 'until' }, ` · ${until(a)}`)),
+    a.headline && !a.priority && h('div', { class: 'alert-headline' }, a.headline),
+    h('div', { class: 'alert-text' }, a.text),
+  );
+}
+
+// High-priority alerts (they hit her daily-driver stops) go at the very top,
+// fully shown. Everything else is a caution triangle on the route's rows.
+const openBanners = new Set();
+function renderPriorityBanners() {
+  const list = (data.alerts || []).filter((a) => a.priority);
+  if (!list.length) return null;
+  return h('div', { class: 'alerts' }, list.map((a) => {
+    const isOpen = openBanners.has(a.id);
+    return h('div', { class: 'banner ' + (a.type === 'ALERT' || a.severity === 'SEVERE' ? 'alert' : 'detour') },
+      h('button', { 'aria-expanded': String(isOpen), onclick: () => { isOpen ? openBanners.delete(a.id) : openBanners.add(a.id); render(); } },
+        h('span', { class: 'banner-routes' }, a.routes.map((r) => h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r)))),
+        h('span', null, h('span', { class: 'banner-headline' }, a.headline || a.title || a.text), a.headlineDetail && h('span', { class: 'banner-detail' }, a.headlineDetail)),
+        h('span', { class: 'chev' }, isOpen ? '▴' : '▾'),
+      ),
+      isOpen && h('div', { class: 'banner-body' }, alertItem(a)),
+    );
+  }));
 }
 
 function render() {
   if (!data) return;
-  boardEl.replaceChildren(...sectionOrder(data.sections).map((sec) => [
-    h('div', { class: 'sec-head' }, h('h3', null, sec.title), h('div', { class: 'subtitle' }, sec.subtitle)),
+  boardEl.replaceChildren(...[renderPriorityBanners(), ...sectionOrder(data.sections).map((sec) => [
+    h('div', { class: 'sec-head' }, h('h3', null, sec.title)),
     sec.groups.map((g) => [h('h2', null, g.title), g.services.map(renderService)]),
-  ]).flat(Infinity));
+  ])].flat(Infinity).filter(Boolean));
   const age = Math.round((Date.now() - lastOk) / 1000);
   updatedEl.textContent = age < 60 ? `Updated ${age < 5 ? 'just now' : age + 's ago'}` : `Last updated ${clock(lastOk + skew)}, retrying…`;
   updatedEl.parentElement.classList.toggle('stale', age >= 90);
