@@ -1,0 +1,10 @@
+{
+  "name": "septa-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live SEPTA departures for a 17th & Spring Garden <-> Temple Law commute",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
+  "license": "MIT"
+}
