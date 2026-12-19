@@ -98,6 +98,48 @@ const services = {
     ],
   },
 
+  // ---- Overnight, while the B is closed: buses on Broad at Spring Garden ----
+  'school-owl-nb': {
+    routes: ['B1_OWL'], mode: 'bus', color: BSL, routeLabel: 'B Owl', nightOnly: true,
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Broad & Spring Garden',
+    anchor: '17265',
+    window: [
+      ['10266', 'Market & 15th'], ['17262', 'Broad & Race'], ['17263', 'Broad & Vine'],
+      ['17265', 'Broad & Spring Garden'],
+      ['17268', 'Broad & Ridge'], ['164', 'Broad & Girard'], ['17277', 'Broad & Cecil B Moore'],
+    ],
+  },
+  'school-owl-sb': {
+    routes: ['B1_OWL'], mode: 'bus', color: BSL, routeLabel: 'B Owl', nightOnly: true,
+    label: 'Southbound', towards: 'NRG', stopName: 'Broad & Spring Garden',
+    anchor: '17168',
+    window: [
+      ['17162', 'Broad & Cecil B Moore'], ['143', 'Broad & Girard'], ['17165', 'Broad & Ridge'],
+      ['17168', 'Broad & Spring Garden'],
+      ['31123', 'Broad & Vine'], ['17170', 'Broad & Race'], ['31564', '15th & Market'],
+    ],
+  },
+  'school-broad-nb': {
+    routes: ['4', '16'], mode: 'bus', color: BUS, routeLabel: '4/16', nightOnly: true,
+    label: 'Northbound', towards: 'Fern Rock / Cheltenham-Ogontz', stopName: 'Broad & Spring Garden',
+    anchor: '17265',
+    window: [
+      ['17262', 'Broad & Race'], ['17263', 'Broad & Vine'], ['17264', 'Broad & Callowhill'],
+      ['17265', 'Broad & Spring Garden'],
+      ['17266', 'Broad & Green'], ['17267', 'Broad & Wallace'], ['17268', 'Broad & Ridge'],
+    ],
+  },
+  'school-broad-sb': {
+    routes: ['4', '16'], mode: 'bus', color: BUS, routeLabel: '4/16', nightOnly: true,
+    label: 'Southbound', towards: 'City Hall / Broad-Pattison', stopName: 'Broad & Spring Garden',
+    anchor: '17168',
+    window: [
+      ['17165', 'Broad & Ridge'], ['17166', 'Broad & Wallace'], ['17167', 'Broad & Green'],
+      ['17168', 'Broad & Spring Garden'],
+      ['17169', 'Broad & Callowhill'], ['31123', 'Broad & Vine'], ['17170', 'Broad & Race'],
+    ],
+  },
+
   // ---- Going home: around Broad & Montgomery (Beasley School of Law) ----
   'home-2-sb': {
     routes: ['2'], mode: 'bus', color: BUS,
@@ -156,7 +198,7 @@ const sections = [
     id: 'school', title: 'From home',
     groups: [
       { title: 'Daily drivers', services: ['school-2-nb', 'school-bsl-nb'] },
-      { title: 'Other departures', services: ['school-43-eb', 'school-43-wb', 'school-33-sb', 'school-33-nb', 'school-2-sb', 'school-bsl-sb'] },
+      { title: 'Other departures', services: ['school-owl-nb', 'school-owl-sb', 'school-broad-nb', 'school-broad-sb', 'school-43-eb', 'school-43-wb', 'school-33-sb', 'school-33-nb', 'school-2-sb', 'school-bsl-sb'] },
     ],
   },
   {

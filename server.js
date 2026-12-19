@@ -22,6 +22,10 @@ const ALERTS_URL = 'https://www3.septa.org/api/v2/alerts/';
 const RT_TTL = 20_000;
 const SCHED_TTL = 60_000;
 const ALERTS_TTL = 120_000;
+// The B counts as closed when no B1 train is due within this long.
+const B_CLOSED_GAP_MS = 40 * 60_000;
+// While it's closed, other rows show only if something leaves within this long.
+const NIGHT_WINDOW_MS = 60 * 60_000;
 
 // ---------------------------------------------------------------- protobuf
 // Minimal protobuf reader, enough for GTFS-realtime TripUpdates.
@@ -394,7 +398,17 @@ async function board() {
   for (const a of alertList || []) for (const [id, imp] of Object.entries(a.impacts)) impacts[id] ||= imp.text;
   const rr = {};
   for (const a of alertList || []) for (const [id, imp] of Object.entries(a.impacts)) if (imp.reroute) rr[id] ||= imp.reroute;
+
+  // Overnight, once the B has closed: show the night-only rows (Owl bus, 4/16
+  // on Broad) and hide anything else that isn't running. B rows always stay.
+  const now = Date.now();
+  const soon = (id) => (deps[id] || []).some((d) => d.t < now + NIGHT_WINDOW_MS);
+  const isB = (id) => services[id].routes.some((r) => r === 'B1' || r === 'B2');
+  const bIds = ids.filter((id) => services[id].routes.includes('B1'));
+  const bClosed = bIds.length > 0 && bIds.every((id) => !(deps[id] || []).some((d) => d.route === 'B1' && d.t < now + B_CLOSED_GAP_MS));
+  const shown = (id) => (services[id].nightOnly ? bClosed && soon(id) : !bClosed || isB(id) || soon(id));
   return {
+    bClosed,
     now: Date.now(),
     alerts: alertList || [],
     alertsError: alertList === null,
@@ -402,7 +416,7 @@ async function board() {
       ...sec,
       groups: sec.groups.map((g) => ({
         title: g.title,
-        services: g.services.map((id) => ({ ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
+        services: g.services.filter(shown).map((id) => ({ ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
       })),
     })),
   };
