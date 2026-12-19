@@ -106,7 +106,8 @@ footer {
   display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 10px 12px;
 }
 .banner-routes { display: flex; gap: 4px; padding-top: 1px; }
-.banner-headline { font-weight: 700; font-size: 15px; }
+.banner-headline { display: block; font-weight: 700; font-size: 15px; }
+.banner-detail { display: block; font-size: 14px; margin-top: 3px; }
 .chev { color: var(--muted); }
 .banner-body { padding: 0 12px 6px; }
 .alert-headline { font-weight: 600; margin-top: 3px; }

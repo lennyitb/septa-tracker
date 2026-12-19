@@ -180,4 +180,15 @@ const commuteWatch = {
   },
 };
 
-module.exports = { services, sections, commuteWatch };
+// East-west cross streets in north-to-south order along the 16th/17th/Broad
+// corridor (from SEPTA's stop lists for the 2 and the 4). Used to explain
+// detours in blocks: "turns at Diamond, 3 blocks north of Montgomery".
+const crossStreets = [
+  'Lehigh', 'Huntingdon', 'Cumberland', 'York', 'Dauphin', 'Susquehanna', 'Diamond', 'Norris', 'Berks',
+  'Montgomery', 'Cecil B Moore', 'Oxford', 'Jefferson', 'Master', 'Thompson', 'Girard', 'Poplar', 'Parrish',
+  'Brown', 'Fairmount', 'Wallace', 'Mt Vernon', 'Green', 'Spring Garden', 'Hamilton', 'Callowhill', 'Vine',
+];
+// Streets that run north-south through that corridor.
+const avenues = ['Broad', '15th', '16th', '17th', '18th', '19th', '20th'];
+
+module.exports = { services, sections, commuteWatch, crossStreets, avenues };

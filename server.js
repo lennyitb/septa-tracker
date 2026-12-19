@@ -12,7 +12,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections, commuteWatch } = require('./config');
+const { services, sections, commuteWatch, crossStreets, avenues } = require('./config');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
@@ -204,6 +204,33 @@ function parseDetour(text) {
   return { dir: DIR_WORD[m[1].toUpperCase()], from: cleanStreet(m[2]), at: turns[0], via: turns.slice(1) };
 }
 
+const norm = (x) => x.toLowerCase().replace(/\./g, '').replace(/\bmount\b/, 'mt').replace(/\s+/g, ' ').trim();
+const gridIdx = (street) => crossStreets.findIndex((c) => norm(c) === norm(street));
+const isAvenue = (street) => avenues.some((x) => norm(x) === norm(street));
+const blocks = (n) => `${n} block${n === 1 ? '' : 's'}`;
+
+// For a service whose stop the detour skips: where to catch the bus instead,
+// and how far the turns are from the usual stop, in blocks.
+function explainSkip(d, svc) {
+  const anchorName = svc.window.find(([sid]) => sid === svc.anchor)[1];
+  const cross = anchorName.split('&')[1]?.trim();
+  const iStop = cross ? gridIdx(cross) : -1;
+  const iTurn = gridIdx(d.at);
+  const [parallel, back] = d.via;
+  const iBack = back ? gridIdx(back) : -1;
+  if (iStop < 0 || iTurn < 0 || !parallel || !isAvenue(parallel)) return null;
+  const southbound = d.dir === 'Southbound';
+  const before = southbound ? 'north' : 'south';
+  const after = southbound ? 'south' : 'north';
+  const turn = `turns off ${d.from} at ${d.at}, ${blocks(Math.abs(iStop - iTurn))} ${before} of ${cross}`;
+  const passes = iBack >= 0 && (southbound ? iTurn < iStop && iStop < iBack : iTurn > iStop && iStop > iBack);
+  if (!passes) return { pickup: null, detail: `It ${turn}.` };
+  return {
+    pickup: `${parallel} & ${cross}`,
+    detail: `It ${turn}, then runs down ${parallel} until ${back}, ${blocks(Math.abs(iBack - iStop))} ${after} of ${cross}.`.replace('runs down', southbound ? 'runs down' : 'runs up'),
+  };
+}
+
 function detourInfo(a) {
   const d = a.type === 'DETOUR' ? parseDetour(a.text) : null;
   if (!d) return null;
@@ -216,14 +243,29 @@ function detourInfo(a) {
       const n = name.toLowerCase();
       return n.includes(d.from.toLowerCase()) && n.includes(d.at.toLowerCase());
     });
-    if (leave >= 0 && leave <= anchor) impacts[id] = { skipped: true, text: `Detoured: skips this stop (leaves ${d.from} at ${d.at})` };
+    if (leave < 0 || leave > anchor) continue;
+    const ex = explainSkip(d, svc);
+    impacts[id] = {
+      skipped: true,
+      pickup: ex?.pickup || null,
+      detail: ex?.detail || null,
+      text: ex?.pickup ? `Detour: catch it at ${ex.pickup}` : `Detour: skips this stop (leaves ${d.from} at ${d.at})`,
+    };
   }
   const hit = Object.keys(impacts).find((id) => DAILY.has(id)) || Object.keys(impacts)[0];
+  const imp = hit && impacts[hit];
   const via = d.via.length ? ` and runs via ${listJoin(d.via)}` : '';
-  const headline = hit
-    ? `${d.dir} ${route} skips ${services[hit].stopName}: it turns off ${d.from} at ${d.at}${via}.`
-    : `${d.dir} ${route} detoured off ${d.from} at ${d.at}${via}.`;
-  return { headline, impacts };
+  let headline, detail = null;
+  if (imp?.pickup) {
+    headline = `${d.dir} ${route}: catch it at ${imp.pickup}, not ${services[hit].stopName}.`;
+    detail = imp.detail;
+  } else if (imp) {
+    headline = `${d.dir} ${route} skips ${services[hit].stopName}.`;
+    detail = imp.detail || `It turns off ${d.from} at ${d.at}${via}.`;
+  } else {
+    headline = `${d.dir} ${route} detoured off ${d.from} at ${d.at}${via}.`;
+  }
+  return { headline, detail, impacts };
 }
 
 // Why an alert is high priority for the commute, or null.
@@ -267,7 +309,7 @@ async function alerts() {
     .filter((a) => a.routes.length && (!a.start || a.start <= now) && (!a.end || a.end > now))
     .map((a) => {
       const det = detourInfo(a);
-      const b = { ...a, headline: det?.headline || null, impacts: det?.impacts || {} };
+      const b = { ...a, headline: det?.headline || null, headlineDetail: det?.detail || null, impacts: det?.impacts || {} };
       return { ...b, priority: priorityReason(b) };
     })
     .sort((x, y) => (TYPE_ORDER[x.type] ?? 3) - (TYPE_ORDER[y.type] ?? 3)

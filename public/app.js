@@ -159,7 +159,7 @@ function renderPriorityBanners() {
     return h('div', { class: 'banner ' + (a.type === 'ALERT' || a.severity === 'SEVERE' ? 'alert' : 'detour') },
       h('button', { 'aria-expanded': String(isOpen), onclick: () => { isOpen ? openBanners.delete(a.id) : openBanners.add(a.id); render(); } },
         h('span', { class: 'banner-routes' }, a.routes.map((r) => h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r)))),
-        h('span', { class: 'banner-headline' }, a.headline || a.title || a.text),
+        h('span', null, h('span', { class: 'banner-headline' }, a.headline || a.title || a.text), a.headlineDetail && h('span', { class: 'banner-detail' }, a.headlineDetail)),
         h('span', { class: 'chev' }, isOpen ? '▴' : '▾'),
       ),
       isOpen && h('div', { class: 'banner-body' }, alertItem(a)),
