@@ -71,6 +71,27 @@ const services = {
     ],
   },
 
+  'school-33-sb': {
+    routes: ['33'], mode: 'bus', color: BUS,
+    label: 'Southbound', towards: '5th-Market', stopName: '19th & Spring Garden',
+    anchor: '2780',
+    window: [
+      ['2751', '19th & Fairmount'], ['14910', '19th & Wallace'], ['2754', '19th & Green'],
+      ['2780', '19th & Spring Garden'],
+      ['2755', '19th & Hamilton'], ['2743', '19th & Callowhill'], ['2784', '19th & Vine'],
+    ],
+  },
+  'school-33-nb': {
+    routes: ['33'], mode: 'bus', color: BUS,
+    label: 'Northbound', towards: '23rd-Venango', stopName: '20th & Spring Garden',
+    anchor: '14920',
+    window: [
+      ['14917', '20th & Wood'], ['2802', '20th & Callowhill'], ['2812', '20th & Hamilton'],
+      ['14920', '20th & Spring Garden'],
+      ['2811', '20th & Green'], ['14921', '20th & Wallace'], ['2807', '20th & Fairmount'],
+    ],
+  },
+
   // ---- Going home: around Broad & Montgomery (Beasley School of Law) ----
   'home-2-sb': {
     routes: ['2'], mode: 'bus', color: BUS,
@@ -126,14 +147,14 @@ const services = {
 
 const sections = [
   {
-    id: 'school', title: 'To Temple', subtitle: 'from 17th & Spring Garden',
+    id: 'school', title: 'From home', subtitle: '17th & Spring Garden',
     groups: [
       { title: 'Daily drivers', services: ['school-2-nb', 'school-bsl-nb'] },
-      { title: 'Other departures', services: ['school-43-eb', 'school-43-wb', 'school-2-sb', 'school-bsl-sb'] },
+      { title: 'Other departures', services: ['school-43-eb', 'school-43-wb', 'school-33-sb', 'school-33-nb', 'school-2-sb', 'school-bsl-sb'] },
     ],
   },
   {
-    id: 'home', title: 'Going home', subtitle: 'from Beasley School of Law',
+    id: 'home', title: 'From Temple', subtitle: 'Beasley School of Law, Broad & Montgomery',
     groups: [
       { title: 'Daily drivers', services: ['home-2-sb', 'home-bsl-sb'] },
       { title: 'Other departures', services: ['home-broad-sb', 'home-2-nb', 'home-bsl-nb'] },
