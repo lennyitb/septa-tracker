@@ -291,7 +291,7 @@ const sections = [
     id: 'school', title: 'From home',
     groups: [
       { title: 'Daily drivers', services: ['school-2-nb', 'school-bsl-nb'] },
-      { title: 'Other departures', services: ['school-owl-nb', 'school-owl-sb', 'school-broad-nb', 'school-broad-sb', 'school-43-eb', 'school-43-wb', 'school-33-sb', 'school-33-nb', 'school-2-sb', 'school-bsl-sb'] },
+      { title: 'Other departures', services: ['school-owl-nb', 'school-owl-sb', 'school-broad-nb', 'school-broad-sb', 'school-43-eb', 'school-43-wb', 'school-33-sb', 'school-2-sb', 'school-bsl-sb'] },
     ],
   },
   {
