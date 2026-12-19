@@ -10,7 +10,10 @@ https://septa.lenny.zone.
 - High-priority alerts sit at the very top: ones on the 2 or BSL that name a street or station near her stops at either end, or that are line-wide disruptions (rules in `commuteWatch` in `config.js`). Every other active alert, detour or advisory is a small ⚠ on the affected rows (red if serious), with the full text when the row is tapped. Alerts that say NB/SB only mark rows going that way. Detour text ("SB via 17th, Left on Diamond, Right on Broad, …") is parsed into a one-line headline, and when the turn-off is at or before a stop on the page that row says it is skipped.
 - Pull down from the top to refresh (works when saved to the home screen, where Safari's own pull-to-refresh is missing). It also refreshes every 30 s and whenever the app is reopened.
 - Overnight, once the B has closed (no B1 train within 40 min), "From home" adds the B Owl bus and the 4/16 on Broad & Spring Garden in both directions, and any other row with nothing leaving in the next hour is hidden. B rows always stay.
-- The big number is minutes until the next departure at the stop she uses. Tap a row to see
+- **To PATCO** (in From home): for the next few 2 and B departures, when each reaches its Center City transfer (17th & Locust or Walnut-Locust), plus a 4-minute walk, and which eastbound PATCO train at 15-16th & Locust that makes. The best is the one that makes the earliest train while leaving latest.
+- **From Center City**: 2 north at 16th & Locust, B north from Walnut-Locust (local and express), PATCO east; others are the L both ways and westbound trolleys at 15th St/City Hall.
+- **From Haddonfield**: PATCO westbound (and eastbound as other).
+- - The big number is minutes until the next departure at the stop she uses. Tap a row to see
   times at three stops before and after it for the next three trips.
 
 ## Data
@@ -26,6 +29,9 @@ No API key needed.
 The server (`server.js`, no dependencies) caches the realtime feed for 20 s and schedules for 60 s.
 Stops are configured in `config.js`; ids come from `route_stops.txt` in SEPTA's GTFS
 (https://www3.septa.org/developer/gtfs_public.zip).
+
+PATCO publishes no realtime data, so its times come from its GTFS schedule
+(`patco.js`, downloaded daily, with a bundled copy in `data/` as a fallback).
 
 ## Run
 

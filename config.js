@@ -193,6 +193,84 @@ const services = {
   },
 };
 
+// ---- Center City and Haddonfield ----
+const PATCO = '#BC0035';
+const L_BLUE = '#0097D6';
+const TROLLEY = '#5A960A';
+const patcoEast = [['14', '15-16th & Locust'], ['13', '12-13th & Locust'], ['12', '9-10th & Locust'], ['11', '8th & Market'], ['10', 'Franklin Square'], ['9', 'City Hall (Camden)'], ['8', 'Broadway'], ['7', 'Ferry Avenue'], ['6', 'Collingswood'], ['5', 'Westmont'], ['4', 'Haddonfield'], ['3', 'Woodcrest'], ['2', 'Ashland'], ['1', 'Lindenwold']];
+const patcoWest = [...patcoEast].reverse();
+const around = (list, anchor, before = 3, after = 3) => {
+  const i = list.findIndex(([id]) => id === anchor);
+  return list.slice(Math.max(0, i - before), i + after + 1);
+};
+
+Object.assign(services, {
+  'cc-2-nb': {
+    routes: ['2'], mode: 'bus', color: BUS,
+    label: 'Northbound', towards: 'Pulaski-Hunting Park', stopName: '16th & Locust',
+    anchor: '3042',
+    window: [
+      ['15404', '16th & Lombard'], ['43', '16th & Pine'], ['3064', '16th & Spruce'],
+      ['3042', '16th & Locust'],
+      ['3069', '16th & Walnut'], ['2660', '16th & Chestnut'], ['21213', '16th & Market'],
+    ],
+  },
+  'cc-bsl-nb': {
+    routes: ['B1', 'B2'], split: true, mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Walnut-Locust',
+    anchor: '32140',
+    routeStops: { B2: { '32140': '32140', '33030': '32141', '32142': '32142', '32143': '32143' } },
+    window: [
+      ['32138', 'Ellsworth-Federal'], ['32139', 'Lombard-South'],
+      ['32140', 'Walnut-Locust'],
+      ['33030', 'City Hall'], ['32142', 'Race-Vine'], ['32143', 'Spring Garden'], ['32146', 'Fairmount'],
+    ],
+  },
+  'cc-patco-eb': {
+    routes: ['PATCO'], source: 'patco', dir: '1', mode: 'subway', color: PATCO, routeLabel: 'PATCO',
+    label: 'Eastbound', towards: 'Lindenwold', stopName: '15-16th & Locust',
+    anchor: '14', window: around(patcoEast, '14', 0, 6),
+  },
+  'cc-l-eb': {
+    routes: ['L1'], mode: 'subway', color: L_BLUE, routeLabel: 'L',
+    label: 'Eastbound', towards: 'Frankford', stopName: '15th St',
+    anchor: '1392',
+    window: [['2452', '40th St'], ['2453', '34th St'], ['21532', '30th St'], ['1392', '15th St'], ['2455', '13th St'], ['2457', '8th-Market']],
+  },
+  'cc-l-wb': {
+    routes: ['L1'], mode: 'subway', color: L_BLUE, routeLabel: 'L',
+    label: 'Westbound', towards: '69th St', stopName: '15th St',
+    anchor: '32175',
+    window: [['32172', '8th-Market'], ['32174', '13th St'], ['32175', '15th St'], ['32176', '30th St'], ['32177', '34th St'], ['32178', '40th St']],
+  },
+  'cc-trolley-wb': {
+    routes: ['T1', 'T2', 'T3', 'T4', 'T5'], mode: 'bus', color: TROLLEY, routeLabel: 'T',
+    label: 'Westbound', towards: 'West Philly / Darby', stopName: '15th St/City Hall',
+    anchor: '20659',
+    window: [['283', '13th St'], ['20659', '15th St/City Hall'], ['20660', '19th St'], ['20661', '22nd St']],
+  },
+  'hf-patco-wb': {
+    routes: ['PATCO'], source: 'patco', dir: '0', mode: 'subway', color: PATCO, routeLabel: 'PATCO',
+    label: 'Westbound', towards: 'Philadelphia', stopName: 'Haddonfield',
+    anchor: '4', window: around(patcoWest, '4'),
+  },
+  'hf-patco-eb': {
+    routes: ['PATCO'], source: 'patco', dir: '1', mode: 'subway', color: PATCO, routeLabel: 'PATCO',
+    label: 'Eastbound', towards: 'Lindenwold', stopName: 'Haddonfield',
+    anchor: '4', window: around(patcoEast, '4'),
+  },
+});
+
+// "Best way to PATCO" from home: ride the 2 or the B into Center City and
+// walk to the 15-16th & Locust PATCO platform.
+const patcoPlan = {
+  patcoStop: '14', dir: '1', stopName: '15-16th & Locust',
+  options: [
+    { service: 'school-2-sb', transferStop: '15400', transferName: '17th & Locust', walkMin: 4 },
+    { service: 'school-bsl-sb', transferStop: '1282', transferName: 'Walnut-Locust', walkMin: 4 },
+  ],
+};
+
 const sections = [
   {
     id: 'school', title: 'From home',
@@ -206,6 +284,20 @@ const sections = [
     groups: [
       { title: 'Daily drivers', services: ['home-2-sb', 'home-bsl-sb'] },
       { title: 'Other departures', services: ['home-broad-sb', 'home-bsl-nb'] },
+    ],
+  },
+  {
+    id: 'center', title: 'From Center City',
+    groups: [
+      { title: 'Daily drivers', services: ['cc-2-nb', 'cc-bsl-nb', 'cc-patco-eb'] },
+      { title: 'Other departures', services: ['cc-l-eb', 'cc-l-wb', 'cc-trolley-wb'] },
+    ],
+  },
+  {
+    id: 'haddonfield', title: 'From Haddonfield',
+    groups: [
+      { title: 'Daily drivers', services: ['hf-patco-wb'] },
+      { title: 'Other departures', services: ['hf-patco-eb'] },
     ],
   },
 ];
@@ -239,4 +331,4 @@ const crossStreets = [
 // Streets that run north-south through that corridor.
 const avenues = ['Broad', '15th', '16th', '17th', '18th', '19th', '20th'];
 
-module.exports = { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES };
+module.exports = { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan };
