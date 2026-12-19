@@ -408,9 +408,11 @@ async function timeAtStop(svc, dep, stopId, rt) {
 async function planPatco() {
   const now = Date.now();
   const rt = await getRealtime().catch(() => null);
-  const trains = await patco.departuresAt(patcoPlan.patcoStop, patcoPlan.dir, localMidnight, 40);
+  const trainsAt = {};
+  for (const o of patcoPlan.options) trainsAt[o.patcoStop] ||= await patco.departuresAt(o.patcoStop, patcoPlan.dir, localMidnight, 40);
   const options = [];
   for (const o of patcoPlan.options) {
+    const trains = trainsAt[o.patcoStop];
     const svc = services[o.service];
     const deps = (await departures(svc, 4)).filter((d) => d.t >= now - 30_000);
     for (const d of deps) {
@@ -423,15 +425,16 @@ async function planPatco() {
         service: o.service, route: d.route, routeLabel: svc.routeLabel || d.route, color: svc.color,
         serviceName: d.service || null, leave: d.t, live: d.live, approx: !!d.approx,
         transferName: o.transferName, arrive, patco: train.t,
+        compare: patco.timeAt(train, patcoPlan.compareStop) ?? train.t,
       });
     }
   }
-  const better = (a, b) => a.patco - b.patco || b.leave - a.leave;
+  const better = (a, b) => a.compare - b.compare || b.leave - a.leave;
   const bestOf = (list) => list.slice().sort(better)[0] || null;
   const best = bestOf(options);
   const others = patcoPlan.options.map((o) => o.service).filter((id) => id !== best?.service)
     .map((id) => bestOf(options.filter((x) => x.service === id))).filter(Boolean);
-  return { stopName: patcoPlan.stopName, best, others };
+  return { best, others };
 }
 
 // Off the next westbound PATCO at 15-16th & Locust: which of the 2 or the B
@@ -439,12 +442,16 @@ async function planPatco() {
 async function planFromPatco() {
   const now = Date.now();
   const rt = await getRealtime().catch(() => null);
-  const [train] = await patco.departuresAt(fromPatcoPlan.patcoStop, fromPatcoPlan.dir, localMidnight, 1);
+  // The next westbound train to reach 8th & Market (it then goes on to
+  // 15-16th & Locust); each option gets off at its own station.
+  const [train] = await patco.departuresAt(fromPatcoPlan.compareStop, fromPatcoPlan.dir, localMidnight, 1);
   if (!train) return null;
   const options = [];
   for (const o of fromPatcoPlan.options) {
     const svc = services[o.service];
-    const ready = train.t + o.walkMin * 60_000;
+    const off = patco.timeAt(train, o.patcoStop);
+    if (!off) continue;
+    const ready = off + o.walkMin * 60_000;
     const deps = (await departures(svc, 6)).filter((d) => d.t >= ready);
     for (const d of deps) {
       const home = await timeAtStop(svc, d, o.homeStop, rt);

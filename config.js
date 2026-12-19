@@ -226,6 +226,12 @@ Object.assign(services, {
       ['33030', 'City Hall'], ['32142', 'Race-Vine'], ['32143', 'Spring Garden'], ['32146', 'Fairmount'],
     ],
   },
+  'cc-33-nb': {
+    routes: ['33'], mode: 'bus', color: BUS,
+    label: 'Northbound', towards: '23rd-Venango', stopName: 'Market & 8th',
+    anchor: '10338',
+    window: [['638', '5th & Market'], ['10338', 'Market & 8th'], ['10341', 'Market & 9th'], ['10257', 'Market & 10th'], ['10258', 'Market & 11th']],
+  },
   'cc-patco-eb': {
     routes: ['PATCO'], source: 'patco', dir: '1', mode: 'subway', color: PATCO, routeLabel: 'PATCO',
     label: 'Eastbound', towards: 'Lindenwold', stopName: '15-16th & Locust',
@@ -258,21 +264,25 @@ Object.assign(services, {
 
 // "Best way to PATCO" from home: ride the 2 or the B into Center City and
 // walk to the 15-16th & Locust PATCO platform.
+// Trains are compared by their time at 8th & Market ('11'), which every
+// option's train passes, so boarding at different stations is fair.
 const patcoPlan = {
-  patcoStop: '14', dir: '1', stopName: '15-16th & Locust',
+  dir: '1', compareStop: '11',
   options: [
-    { service: 'school-2-sb', transferStop: '15400', transferName: '17th & Locust', walkMin: 4 },
-    { service: 'school-bsl-sb', transferStop: '1282', transferName: 'Walnut-Locust', walkMin: 4 },
+    { service: 'school-2-sb', transferStop: '15400', transferName: '17th & Locust', patcoStop: '14', walkMin: 4 },
+    { service: 'school-bsl-sb', transferStop: '1282', transferName: 'Walnut-Locust', patcoStop: '14', walkMin: 4 },
+    { service: 'school-33-sb', transferStop: '18457', transferName: 'Market & 8th', patcoStop: '11', walkMin: 3 },
   ],
 };
 
 // "Best from PATCO" in Center City: off the next westbound PATCO train at
 // 15-16th & Locust, walk to the 2 or the B and ride home to Spring Garden.
 const fromPatcoPlan = {
-  patcoStop: '14', dir: '0',
+  dir: '0', compareStop: '11',
   options: [
-    { service: 'cc-2-nb', walkMin: 4, homeStop: '13188', homeName: '16th & Spring Garden' },
-    { service: 'cc-bsl-nb', walkMin: 4, homeStop: '32143', homeName: 'Spring Garden' },
+    { service: 'cc-2-nb', patcoStop: '14', walkMin: 4, homeStop: '13188', homeName: '16th & Spring Garden' },
+    { service: 'cc-bsl-nb', patcoStop: '14', walkMin: 4, homeStop: '32143', homeName: 'Spring Garden' },
+    { service: 'cc-33-nb', patcoStop: '11', walkMin: 3, homeStop: '14920', homeName: '20th & Spring Garden' },
   ],
 };
 
@@ -294,7 +304,7 @@ const sections = [
   {
     id: 'center', title: 'From Center City',
     groups: [
-      { title: 'Daily drivers', services: ['cc-2-nb', 'cc-bsl-nb', 'cc-patco-eb'] },
+      { title: 'Daily drivers', services: ['cc-2-nb', 'cc-bsl-nb', 'cc-33-nb', 'cc-patco-eb'] },
       { title: 'Other departures', services: ['cc-l-eb', 'cc-l-wb', 'cc-trolley-wb'] },
     ],
   },
