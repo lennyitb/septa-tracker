@@ -207,8 +207,55 @@ async function refresh() {
     lastOk = Date.now();
   } catch { /* keep showing the last data */ }
   render();
-  for (const id of open.keys()) loadDetail(id);
+  await Promise.all([...open.keys()].map(loadDetail));
 }
+
+// ---- pull to refresh -----------------------------------------------------
+// Saved to the home screen, the page runs without Safari's own
+// pull-to-refresh, so do it ourselves: drag down from the top and let go.
+
+const PULL_THRESHOLD = 70;
+const ptr = document.getElementById('ptr');
+const ptrText = ptr.querySelector('span');
+let pullStart = null, pullDist = 0, refreshing = false;
+
+function setPull(dist, label) {
+  pullDist = dist;
+  ptr.style.height = `${dist}px`;
+  ptr.classList.toggle('ready', dist >= PULL_THRESHOLD);
+  if (label) ptrText.textContent = label;
+}
+
+document.addEventListener('touchstart', (e) => {
+  if (refreshing || window.scrollY > 0 || e.touches.length !== 1) return;
+  pullStart = e.touches[0].clientY;
+}, { passive: true });
+
+document.addEventListener('touchmove', (e) => {
+  if (pullStart === null) return;
+  const dy = e.touches[0].clientY - pullStart;
+  if (dy <= 0 || window.scrollY > 0) { if (pullDist) setPull(0); return; }
+  e.preventDefault(); // keep the page from rubber-banding while we pull
+  ptr.style.transition = 'none';
+  const dist = Math.min(110, dy * 0.5);
+  setPull(dist, dist >= PULL_THRESHOLD ? 'Release to refresh' : 'Pull to refresh');
+}, { passive: false });
+
+async function endPull() {
+  if (pullStart === null) return;
+  pullStart = null;
+  ptr.style.transition = '';
+  if (pullDist < PULL_THRESHOLD) { setPull(0); return; }
+  refreshing = true;
+  ptr.classList.add('busy');
+  setPull(48, 'Refreshing…');
+  await refresh();
+  refreshing = false;
+  ptr.classList.remove('busy');
+  setPull(0);
+}
+document.addEventListener('touchend', endPull);
+document.addEventListener('touchcancel', endPull);
 
 refresh();
 setInterval(refresh, REFRESH_MS);

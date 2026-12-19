@@ -21,7 +21,7 @@
   }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; }
+html, body { margin: 0; overscroll-behavior-y: contain; }
 body {
   font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   background: var(--bg);
@@ -124,3 +124,14 @@ footer {
 .caution.serious { color: var(--alert); }
 .detail-alerts { border-top: 1px solid var(--line); padding: 2px 12px 8px; }
 .detail-alerts .alert-item:first-child { border-top: 0; }
+
+/* ---- pull to refresh ---- */
+#ptr {
+  height: 0; overflow: hidden; display: flex; align-items: flex-end; justify-content: center;
+  color: var(--muted); font-size: 13px; transition: height .2s ease;
+}
+#ptr span { padding-bottom: 12px; }
+#ptr span::before { content: '↓'; display: inline-block; margin-right: 6px; transition: transform .2s; }
+#ptr.ready span::before { transform: rotate(180deg); }
+#ptr.busy span::before { content: '↻'; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

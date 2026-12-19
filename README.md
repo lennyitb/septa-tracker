@@ -8,6 +8,7 @@ https://septa.lenny.zone.
 - Each section has **Daily drivers** (Route 2 and the BSL) and **Other departures**
   (the 43 on Spring Garden, the 33 on 19th/20th, the 4/16 on Broad, and the 2/BSL going the other way).
 - High-priority alerts sit at the very top: ones on the 2 or BSL that name a street or station near her stops at either end, or that are line-wide disruptions (rules in `commuteWatch` in `config.js`). Every other active alert, detour or advisory is a small ⚠ on the affected rows (red if serious), with the full text when the row is tapped. Alerts that say NB/SB only mark rows going that way. Detour text ("SB via 17th, Left on Diamond, Right on Broad, …") is parsed into a one-line headline, and when the turn-off is at or before a stop on the page that row says it is skipped.
+- Pull down from the top to refresh (works when saved to the home screen, where Safari's own pull-to-refresh is missing). It also refreshes every 30 s and whenever the app is reopened.
 - The big number is minutes until the next departure at the stop she uses. Tap a row to see
   times at three stops before and after it for the next three trips.
 
