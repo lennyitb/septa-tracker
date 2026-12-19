@@ -7,6 +7,8 @@
 
 const BUS = '#2a2a2a';
 const BSL = '#F26100';
+// Broad Street Line: B1 is the local, B2 the express (weekday peaks only).
+const SERVICE_NAMES = { B1: 'Local', B2: 'Express' };
 
 const services = {
   // ---- Going to school: around 17th & Spring Garden ----
@@ -21,8 +23,11 @@ const services = {
     ],
   },
   'school-bsl-nb': {
-    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
-    label: 'Northbound', towards: 'Fern Rock', stopName: 'Spring Garden station',
+    // Spring Garden is an express stop: show the local (B1) and express (B2).
+    routes: ['B1', 'B2'], split: true,
+    // Window stop -> that route's stop id; a stop missing here is skipped.
+    routeStops: { B2: { '32140': '32140', '33030': '32141', '32142': '32142', '32143': '32143', '32147': '32147' } }, mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Spring Garden',
     anchor: '32143',
     window: [
       ['32140', 'Walnut-Locust'], ['33030', 'City Hall'], ['32142', 'Race-Vine'],
@@ -41,8 +46,9 @@ const services = {
     ],
   },
   'school-bsl-sb': {
-    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
-    label: 'Southbound', towards: 'NRG', stopName: 'Spring Garden station',
+    routes: ['B1', 'B2'], split: true,
+    routeStops: { B2: { '20966': '20966', '1279': '1279', '1280': '1280', '33029': '1281', '1282': '1282' } }, mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Southbound', towards: 'NRG', stopName: 'Spring Garden',
     anchor: '1279',
     window: [
       ['1277', 'Cecil B. Moore'], ['20966', 'Girard'], ['1278', 'Fairmount'],
@@ -104,8 +110,8 @@ const services = {
     ],
   },
   'home-bsl-sb': {
-    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
-    label: 'Southbound', towards: 'NRG', stopName: 'Cecil B. Moore station',
+    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Southbound', towards: 'NRG', stopName: 'Cecil B. Moore',
     anchor: '1277',
     window: [
       ['142', 'Allegheny'], ['2439', 'North Philadelphia'], ['1276', 'Susquehanna-Dauphin'],
@@ -124,8 +130,8 @@ const services = {
     ],
   },
   'home-bsl-nb': {
-    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
-    label: 'Northbound', towards: 'Fern Rock', stopName: 'Cecil B. Moore station',
+    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Cecil B. Moore',
     anchor: '32148',
     window: [
       ['32143', 'Spring Garden'], ['32146', 'Fairmount'], ['32147', 'Girard'],
@@ -191,4 +197,4 @@ const crossStreets = [
 // Streets that run north-south through that corridor.
 const avenues = ['Broad', '15th', '16th', '17th', '18th', '19th', '20th'];
 
-module.exports = { services, sections, commuteWatch, crossStreets, avenues };
+module.exports = { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES };

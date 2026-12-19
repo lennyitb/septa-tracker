@@ -12,7 +12,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections, commuteWatch, crossStreets, avenues } = require('./config');
+const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES } = require('./config');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
@@ -376,7 +376,11 @@ async function departures(svc, limit = 4) {
   for (const d of out) {
     if (dest[d.trip]) d.dest = dest[d.trip];
   }
-  return out.filter((d) => d.t > now - 30_000).sort((a, b) => a.t - b.t).slice(0, limit);
+  const upcoming = out.filter((d) => d.t > now - 30_000).sort((a, b) => a.t - b.t);
+  for (const d of upcoming) if (SERVICE_NAMES[d.route]) d.service = SERVICE_NAMES[d.route];
+  // Split services (local + express) keep the next few of each route.
+  if (svc.split) return svc.routes.flatMap((r) => upcoming.filter((d) => d.route === r).slice(0, limit)).sort((a, b) => a.t - b.t);
+  return upcoming.slice(0, limit);
 }
 
 async function board() {
@@ -420,7 +424,7 @@ function shiftForDetour(id, deps, rr) {
 function publicService(id, deps) {
   const s = services[id];
   return {
-    id, routes: s.routes, routeLabel: s.routeLabel || s.routes.join('/'), mode: s.mode, color: s.color,
+    id, routes: s.routes, split: !!s.split, routeLabel: s.routeLabel || s.routes.join('/'), mode: s.mode, color: s.color,
     label: s.label, towards: s.towards, stopName: s.stopName,
     error: deps === null,
     deps: deps || [],
@@ -428,31 +432,40 @@ function publicService(id, deps) {
 }
 
 // Times at the stops around the anchor for the next few trips.
+// The id a route uses for a window stop; null when that route skips it.
+function routeStopId(svc, route, sid) {
+  const map = svc.routeStops?.[route];
+  return map ? (map[sid] ?? null) : sid;
+}
+
 async function detail(id) {
   const svc = services[id];
   if (!svc) return null;
   const rr = (await reroutes())[id] || null;
   const stopList = rr ? detouredStops(svc, rr) : svc.window.map(([sid, name]) => ({ id: sid, name, moved: false }));
-  const deps = await departures(svc, 3);
+  const deps = (await departures(svc, 3)).slice(0, 3);
   const rt = deps.some((d) => d.live) ? await getRealtime().catch(() => null) : null;
   const anchorIdx = svc.window.findIndex(([sid]) => sid === svc.anchor);
   const needSched = deps.some((d) => !d.live);
   const schedAt = {};
   if (needSched) {
     await Promise.all(svc.window.flatMap(([sid]) => svc.routes.map(async (r) => {
-      const list = await getSchedule(sid, r, 10).catch(() => []);
+      const rsid = routeStopId(svc, r, sid);
+      if (!rsid) return;
+      const list = await getSchedule(rsid, r, 10).catch(() => []);
       for (const s of list) (schedAt[sid] ||= {})[s.trip] = s.t;
     })));
   }
   const trips = deps.map((d) => {
     const times = svc.window.map(([sid], i) => {
+      if (!routeStopId(svc, d.route, sid)) return 'skip';
       let t = null;
       if (d.live) t = rt?.trips.get(d.trip)?.stops.get(sid) ?? null;
       else t = schedAt[sid]?.[d.trip] ?? null;
       if (t === null && i < anchorIdx) return 'passed';
       return t !== null && stopList[i].moved ? t + DETOUR_EXTRA_MS : t;
     });
-    return { trip: d.trip, route: d.route, live: d.live, dest: d.dest, vehicle: d.vehicle, times };
+    return { trip: d.trip, route: d.route, service: d.service || null, live: d.live, dest: d.dest, vehicle: d.vehicle, times };
   });
   return {
     now: Date.now(),

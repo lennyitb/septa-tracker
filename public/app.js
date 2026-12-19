@@ -49,7 +49,30 @@ function sectionOrder(secs) {
 
 // ---- rendering -----------------------------------------------------------
 
+const etDay = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York' });
+const weekday = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short' });
+
+// Local + express (Spring Garden): one line per route. A route whose next
+// train is an hour or more away "resumes" then.
+function renderSplitWhen(svc) {
+  return h('div', { class: 'when split' }, svc.routes.map((r) => {
+    const list = svc.deps.filter((d) => d.route === r && d.t > now() - 30_000);
+    const pill = h('span', { class: 'svc-pill', style: `background:${svc.color}` }, r);
+    if (!list.length) return h('div', { class: 'split-line' }, pill, h('span', { class: 'resumes' }, 'not running'));
+    const [first, ...rest] = list;
+    if (mins(first.t) >= 60) {
+      const day = etDay(first.t) === etDay(now()) ? '' : weekday(first.t) + ' ';
+      return h('div', { class: 'split-line' }, pill, h('span', { class: 'resumes' }, `resumes ${day}${clock(first.t)}`));
+    }
+    return h('div', { class: 'split-line' }, pill,
+      h('span', { class: 'split-next' }, mark(first), mins(first.t) === 0 ? 'Now' : mins(first.t), mins(first.t) > 0 && h('small', null, 'min')),
+      rest.length > 0 && h('span', { class: 'split-then' }, rest.slice(0, 1).map((d) => shortWhen(d.t)).join(', ')),
+    );
+  }));
+}
+
 function renderWhen(svc) {
+  if (svc.split && svc.deps.length) return renderSplitWhen(svc);
   if (svc.error && !svc.deps.length) return h('div', { class: 'when' }, h('div', { class: 'none' }, 'unavailable'));
   const deps = svc.deps.filter((d) => d.t > now() - 30_000);
   if (!deps.length) return h('div', { class: 'when' }, h('div', { class: 'none' }, 'none soon'));
@@ -77,13 +100,14 @@ function renderDetail(svc) {
     h('table', null,
       h('thead', null, h('tr', null,
         h('th', null, 'Stop'),
-        det.trips.map((t) => h('th', null, mark(t), routeTag(svc, t), t.live && t.vehicle ? `#${t.vehicle}` : (t.live ? 'live' : 'sched'))),
+        det.trips.map((t) => h('th', null, mark(t), t.service ? `${t.route} ${t.service.toLowerCase()}` : [routeTag(svc, t), t.live && t.vehicle ? `#${t.vehicle}` : (t.live ? 'live' : 'sched')])),
       )),
       h('tbody', null, det.stops.map((s, i) => h('tr', { class: s.anchor ? 'anchor' : null },
         h('td', null, s.name, s.note && h('span', { class: 'stop-note' }, s.note)),
         det.trips.map((t) => {
           const v = t.times[i];
           if (v === 'passed') return h('td', { class: 'passed' }, 'passed');
+          if (v === 'skip') return h('td', { class: 'na' }, 'skips');
           if (v == null) return h('td', { class: 'na' }, '—');
           const m = mins(v);
           const tilde = s.approx ? '~' : '';

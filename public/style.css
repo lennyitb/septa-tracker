@@ -139,3 +139,12 @@ footer {
 .detail .detour-note { color: var(--detour); font-weight: 600; }
 .what .where .stop.detour-stop { color: var(--alert); font-weight: 700; font-size: 14px; white-space: normal; }
 .usual { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+/* ---- local + express ---- */
+.when.split { display: grid; gap: 4px; justify-items: end; }
+.split-line { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.svc-pill { color: #fff; font-size: 11px; font-weight: 800; border-radius: 4px; padding: 1px 4px; align-self: center; }
+.split-next { font-size: 20px; font-weight: 800; }
+.split-next small { font-size: 12px; font-weight: 600; margin-left: 2px; }
+.split-then { color: var(--muted); font-size: 12px; }
+.resumes { color: var(--muted); font-size: 13px; }
