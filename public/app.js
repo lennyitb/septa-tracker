@@ -41,7 +41,12 @@ const mark = (d) => (d.live ? h('span', { class: 'live-dot', title: 'Live' }) : 
 // ---- section order --------------------------------------------------------
 
 // Both sections are shown; the one that fits the time of day comes first.
+// Between semesters "From home" stays on top all day. Temple Law's spring
+// 2027 classes start January 11 (law.temple.edu academic calendar).
+const SEMESTER_STARTS = Date.UTC(2027, 0, 11, 5); // midnight in Philadelphia
+
 function sectionOrder(secs) {
+  if (Date.now() < SEMESTER_STARTS) return [...secs].sort((x, y) => (y.id === 'school') - (x.id === 'school'));
   const hour = +new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' });
   const first = hour < 13 ? 'school' : 'home';
   return [...secs].sort((x, y) => (y.id === first) - (x.id === first));
@@ -135,7 +140,7 @@ function renderService(svc) {
   const isOpen = open.has(svc.id);
   const first = svc.deps[0];
   const dest = first?.dest ? `to ${first.dest}` : `to ${svc.towards}`;
-  const badge = h('div', { class: 'badge' + (svc.routeLabel.length > 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
+  const badge = h('div', { class: 'badge' + (svc.routeLabel.length >= 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
   return h('section', { class: 'svc' },
     h('button', { 'aria-expanded': String(isOpen), onclick: () => toggle(svc.id) },
       badge,

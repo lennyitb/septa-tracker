@@ -58,7 +58,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   display: flex; align-items: center; justify-content: center;
   font-weight: 800; font-size: 20px; color: #fff;
 }
-.badge.small { font-size: 16px; }
+.badge.small { font-size: 14px; letter-spacing: -.02em; padding: 0 4px; }
 .what { min-width: 0; }
 .what .dir { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what .dest { font-weight: 400; color: var(--muted); font-size: 14px; }

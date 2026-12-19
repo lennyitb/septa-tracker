@@ -4,7 +4,7 @@ A small mobile page with live SEPTA departures for a commute between
 17th & Spring Garden and Temple's Beasley School of Law. Live at
 https://septa.lenny.zone.
 
-- Two sections on one page: **From home** (17th & Spring Garden) and **From Temple** (Beasley School of Law) (whichever fits the time of day comes first).
+- Two sections on one page: **From home** (17th & Spring Garden) and **From Temple** (Beasley School of Law) ("From home" stays on top until Temple Law's spring classes start on Jan 11, 2027; after that, whichever fits the time of day comes first).
 - Each section has **Daily drivers** (Route 2 and the BSL) and **Other departures**
   (the 43 on Spring Garden, the 33 on 19th/20th, the 4/16 on Broad, and the 2/BSL going the other way).
 - High-priority alerts sit at the very top: ones on the 2 or BSL that name a street or station near her stops at either end, or that are line-wide disruptions (rules in `commuteWatch` in `config.js`). Every other active alert, detour or advisory is a small ⚠ on the affected rows (red if serious), with the full text when the row is tapped. Alerts that say NB/SB only mark rows going that way. Detour text ("SB via 17th, Left on Diamond, Right on Broad, …") is parsed into a one-line headline, and when the turn-off is at or before a stop on the page that row says it is skipped.

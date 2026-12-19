@@ -100,7 +100,7 @@ const services = {
 
   // ---- Overnight, while the B is closed: buses on Broad at Spring Garden ----
   'school-owl-nb': {
-    routes: ['B1_OWL'], mode: 'bus', color: BSL, routeLabel: 'B Owl', nightOnly: true,
+    routes: ['B1_OWL'], mode: 'bus', color: BSL, routeLabel: 'OWL', nightOnly: true,
     label: 'Northbound', towards: 'Fern Rock', stopName: 'Broad & Spring Garden',
     anchor: '17265',
     window: [
@@ -110,7 +110,7 @@ const services = {
     ],
   },
   'school-owl-sb': {
-    routes: ['B1_OWL'], mode: 'bus', color: BSL, routeLabel: 'B Owl', nightOnly: true,
+    routes: ['B1_OWL'], mode: 'bus', color: BSL, routeLabel: 'OWL', nightOnly: true,
     label: 'Southbound', towards: 'NRG', stopName: 'Broad & Spring Garden',
     anchor: '17168',
     window: [
