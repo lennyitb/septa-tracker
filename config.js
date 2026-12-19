@@ -147,14 +147,14 @@ const services = {
 
 const sections = [
   {
-    id: 'school', title: 'To Temple', subtitle: 'from 17th & Spring Garden',
+    id: 'school', title: 'From home', subtitle: '17th & Spring Garden',
     groups: [
       { title: 'Daily drivers', services: ['school-2-nb', 'school-bsl-nb'] },
       { title: 'Other departures', services: ['school-43-eb', 'school-43-wb', 'school-33-sb', 'school-33-nb', 'school-2-sb', 'school-bsl-sb'] },
     ],
   },
   {
-    id: 'home', title: 'Going home', subtitle: 'from Beasley School of Law',
+    id: 'home', title: 'From Temple', subtitle: 'Beasley School of Law, Broad & Montgomery',
     groups: [
       { title: 'Daily drivers', services: ['home-2-sb', 'home-bsl-sb'] },
       { title: 'Other departures', services: ['home-broad-sb', 'home-2-nb', 'home-bsl-nb'] },
