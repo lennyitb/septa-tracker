@@ -59,6 +59,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   font-weight: 800; font-size: 20px; color: #fff;
 }
 .badge.small { font-size: 14px; letter-spacing: -.02em; padding: 0 4px; }
+.badge.tiny { font-size: 10.5px; letter-spacing: -.03em; padding: 0 2px; }
 .what { min-width: 0; }
 .what .dir { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what .dest { font-weight: 400; color: var(--muted); font-size: 14px; }
@@ -148,3 +149,7 @@ footer {
 .split-next small { font-size: 12px; font-weight: 600; margin-left: 2px; }
 .split-then { color: var(--muted); font-size: 12px; }
 .resumes { color: var(--muted); font-size: 13px; }
+
+.best-row { grid-column: 1 / -1; margin-bottom: -6px; }
+.best-badge { display: inline-block; white-space: nowrap; font-size: 11px; font-weight: 700; color: #fff; background: #BC0035; border-radius: 999px; padding: 1px 8px; margin-bottom: 3px; }
+.best-badge span { font-weight: 500; opacity: .9; }

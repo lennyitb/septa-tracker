@@ -140,9 +140,10 @@ function renderService(svc) {
   const isOpen = open.has(svc.id);
   const first = svc.deps[0];
   const dest = first?.dest ? `to ${first.dest}` : `to ${svc.towards}`;
-  const badge = h('div', { class: 'badge' + (svc.routeLabel.length >= 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
+  const badge = h('div', { class: 'badge' + (svc.routeLabel.length >= 5 ? ' tiny' : svc.routeLabel.length >= 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
   return h('section', { class: 'svc' },
     h('button', { 'aria-expanded': String(isOpen), onclick: () => toggle(svc.id) },
+      svc.badge && h('div', { class: 'best-row' }, h('span', { class: 'best-badge' }, svc.badge.text, h('span', null, ` · ${svc.badge.detail}`))),
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),

@@ -12,7 +12,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES } = require('./config');
+const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan, fromPatcoPlan } = require('./config');
+const patco = require('./patco');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
@@ -351,7 +352,11 @@ async function alerts() {
 // ---------------------------------------------------------------- logic
 
 // Next departures at a service's anchor stop, merging realtime + schedule.
+const localMidnight = (y, m, d) => localToEpoch(y, m, d, 0, 0);
+const clockText = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M/, (_, a) => a.toLowerCase());
+
 async function departures(svc, limit = 4) {
+  if (svc.source === 'patco') return patco.departuresAt(svc.anchor, svc.dir, localMidnight, limit);
   const now = Date.now();
   const [rt, ...scheds] = await Promise.all([
     svc.mode === 'subway' ? null : getRealtime().catch(() => null),
@@ -387,10 +392,84 @@ async function departures(svc, limit = 4) {
   return upcoming.slice(0, limit);
 }
 
+// ---- best way to PATCO from home
+// For the next few 2 and B departures from home: when each reaches its
+// Center City transfer stop, plus the walk, and which PATCO train that makes.
+// The best is the one that makes the earliest train, leaving as late as
+// possible; the other mode's best is shown beside it.
+async function timeAtStop(svc, dep, stopId, rt) {
+  if (dep.live) return rt?.trips.get(dep.trip)?.stops.get(stopId) ?? null;
+  const sid = routeStopId(svc, dep.route, stopId);
+  if (!sid) return null;
+  const list = await getSchedule(sid, dep.route, 12).catch(() => []);
+  return list.find((x) => x.trip === dep.trip)?.t ?? null;
+}
+
+async function planPatco() {
+  const now = Date.now();
+  const rt = await getRealtime().catch(() => null);
+  const trainsAt = {};
+  for (const o of patcoPlan.options) trainsAt[o.patcoStop] ||= await patco.departuresAt(o.patcoStop, patcoPlan.dir, localMidnight, 40);
+  const options = [];
+  for (const o of patcoPlan.options) {
+    const trains = trainsAt[o.patcoStop];
+    const svc = services[o.service];
+    const deps = (await departures(svc, 4)).filter((d) => d.t >= now - 30_000);
+    for (const d of deps) {
+      const arrive = await timeAtStop(svc, d, o.transferStop, rt);
+      if (!arrive) continue;
+      const ready = arrive + o.walkMin * 60_000;
+      const train = trains.find((t) => t.t >= ready);
+      if (!train) continue;
+      options.push({
+        service: o.service, route: d.route, routeLabel: svc.routeLabel || d.route, color: svc.color,
+        serviceName: d.service || null, leave: d.t, live: d.live, approx: !!d.approx,
+        transferName: o.transferName, arrive, patco: train.t,
+        compare: patco.timeAt(train, patcoPlan.compareStop) ?? train.t,
+      });
+    }
+  }
+  const better = (a, b) => a.compare - b.compare || b.leave - a.leave;
+  const bestOf = (list) => list.slice().sort(better)[0] || null;
+  const best = bestOf(options);
+  const others = patcoPlan.options.map((o) => o.service).filter((id) => id !== best?.service)
+    .map((id) => bestOf(options.filter((x) => x.service === id))).filter(Boolean);
+  return { best, others };
+}
+
+// Off the next westbound PATCO at 15-16th & Locust: which of the 2 or the B
+// gets home to Spring Garden first.
+async function planFromPatco() {
+  const now = Date.now();
+  const rt = await getRealtime().catch(() => null);
+  // The next westbound train to reach 8th & Market (it then goes on to
+  // 15-16th & Locust); each option gets off at its own station.
+  const [train] = await patco.departuresAt(fromPatcoPlan.compareStop, fromPatcoPlan.dir, localMidnight, 1);
+  if (!train) return null;
+  const options = [];
+  for (const o of fromPatcoPlan.options) {
+    const svc = services[o.service];
+    const off = patco.timeAt(train, o.patcoStop);
+    if (!off) continue;
+    const ready = off + o.walkMin * 60_000;
+    const deps = (await departures(svc, 6)).filter((d) => d.t >= ready);
+    for (const d of deps) {
+      const home = await timeAtStop(svc, d, o.homeStop, rt);
+      if (!home) continue;
+      options.push({ service: o.service, route: d.route, leave: d.t, home, homeName: o.homeName });
+      break;
+    }
+  }
+  const best = options.sort((a, b) => a.home - b.home)[0] || null;
+  return { train: train.t, best, options };
+}
+
 async function board() {
   const ids = Object.keys(services);
-  const [alertList, ...results] = await Promise.all([
+  const [alertList, plan, fromPlan, ...results] = await Promise.all([
     alerts().catch(() => null),
+    planPatco().catch((e) => { console.error('patco plan', e.message); return null; }),
+    planFromPatco().catch((e) => { console.error('from patco plan', e.message); return null; }),
     ...ids.map((id) => departures(services[id]).catch(() => null)),
   ]);
   const deps = Object.fromEntries(ids.map((id, i) => [id, results[i]]));
@@ -409,6 +488,8 @@ async function board() {
   const shown = (id) => (services[id].nightOnly ? bClosed && soon(id) : !bClosed || isB(id) || soon(id));
   return {
     bClosed,
+    patcoPlan: plan,
+    fromPatcoPlan: fromPlan,
     now: Date.now(),
     alerts: alertList || [],
     alertsError: alertList === null,
@@ -416,7 +497,9 @@ async function board() {
       ...sec,
       groups: sec.groups.map((g) => ({
         title: g.title,
-        services: g.services.filter(shown).map((id) => ({ ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
+        services: g.services.filter(shown).map((id) => ({
+          badge: plan?.best?.service === id ? { text: 'Best for PATCO', detail: `${clockText(plan.best.patco)} train` }
+            : fromPlan?.best?.service === id ? { text: 'Best from PATCO', detail: `home ${clockText(fromPlan.best.home)}` } : null, ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
       })),
     })),
   };
@@ -460,7 +543,7 @@ async function detail(id) {
   const deps = (await departures(svc, 3)).slice(0, 3);
   const rt = deps.some((d) => d.live) ? await getRealtime().catch(() => null) : null;
   const anchorIdx = svc.window.findIndex(([sid]) => sid === svc.anchor);
-  const needSched = deps.some((d) => !d.live);
+  const needSched = svc.source !== 'patco' && deps.some((d) => !d.live);
   const schedAt = {};
   if (needSched) {
     await Promise.all(svc.window.flatMap(([sid]) => svc.routes.map(async (r) => {
@@ -471,6 +554,10 @@ async function detail(id) {
     })));
   }
   const trips = deps.map((d) => {
+    if (svc.source === 'patco') {
+      const times = svc.window.map(([sid], i) => patco.timeAt(d, sid) ?? (i < anchorIdx ? 'passed' : null));
+      return { trip: d.trip, route: d.route, service: null, live: false, dest: d.dest, times };
+    }
     const times = svc.window.map(([sid], i) => {
       if (!routeStopId(svc, d.route, sid)) return 'skip';
       let t = null;
@@ -528,4 +615,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log(`listening on :${PORT}`));
 }
 
-module.exports = { parseTripUpdates, parseSeptaDate, departures, detail, board, alerts, htmlToText };
+module.exports = { planFromPatco, planPatco, parseTripUpdates, parseSeptaDate, departures, detail, board, alerts, htmlToText };
