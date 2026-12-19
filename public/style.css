@@ -21,7 +21,7 @@
   }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; }
+html, body { margin: 0; overscroll-behavior-y: contain; }
 body {
   font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   background: var(--bg);
@@ -58,7 +58,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
   display: flex; align-items: center; justify-content: center;
   font-weight: 800; font-size: 20px; color: #fff;
 }
-.badge.small { font-size: 16px; }
+.badge.small { font-size: 14px; letter-spacing: -.02em; padding: 0 4px; }
 .what { min-width: 0; }
 .what .dir { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what .dest { font-weight: 400; color: var(--muted); font-size: 14px; }
@@ -124,3 +124,27 @@ footer {
 .caution.serious { color: var(--alert); }
 .detail-alerts { border-top: 1px solid var(--line); padding: 2px 12px 8px; }
 .detail-alerts .alert-item:first-child { border-top: 0; }
+
+/* ---- pull to refresh ---- */
+#ptr {
+  height: 0; overflow: hidden; display: flex; align-items: flex-end; justify-content: center;
+  color: var(--muted); font-size: 13px; transition: height .2s ease;
+}
+#ptr span { padding-bottom: 12px; }
+#ptr span::before { content: '↓'; display: inline-block; margin-right: 6px; transition: transform .2s; }
+#ptr.ready span::before { transform: rotate(180deg); }
+#ptr.busy span::before { content: '↻'; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.stop-note { display: block; font-size: 11px; color: var(--detour); font-weight: 600; }
+.detail .detour-note { color: var(--detour); font-weight: 600; }
+.what .where .stop.detour-stop { color: var(--alert); font-weight: 700; font-size: 14px; white-space: normal; }
+.usual { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+/* ---- local + express ---- */
+.when.split { display: grid; gap: 4px; justify-items: end; }
+.split-line { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.svc-pill { color: #fff; font-size: 11px; font-weight: 800; border-radius: 4px; padding: 1px 4px; align-self: center; }
+.split-next { font-size: 20px; font-weight: 800; }
+.split-next small { font-size: 12px; font-weight: 600; margin-left: 2px; }
+.split-then { color: var(--muted); font-size: 12px; }
+.resumes { color: var(--muted); font-size: 13px; }

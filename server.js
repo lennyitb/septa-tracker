@@ -12,7 +12,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections, commuteWatch, crossStreets, avenues } = require('./config');
+const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES } = require('./config');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
@@ -22,6 +22,10 @@ const ALERTS_URL = 'https://www3.septa.org/api/v2/alerts/';
 const RT_TTL = 20_000;
 const SCHED_TTL = 60_000;
 const ALERTS_TTL = 120_000;
+// The B counts as closed when no B1 train is due within this long.
+const B_CLOSED_GAP_MS = 40 * 60_000;
+// While it's closed, other rows show only if something leaves within this long.
+const NIGHT_WINDOW_MS = 60 * 60_000;
 
 // ---------------------------------------------------------------- protobuf
 // Minimal protobuf reader, enough for GTFS-realtime TripUpdates.
@@ -224,9 +228,10 @@ function explainSkip(d, svc) {
   const after = southbound ? 'south' : 'north';
   const turn = `turns off ${d.from} at ${d.at}, ${blocks(Math.abs(iStop - iTurn))} ${before} of ${cross}`;
   const passes = iBack >= 0 && (southbound ? iTurn < iStop && iStop < iBack : iTurn > iStop && iStop > iBack);
-  if (!passes) return { pickup: null, detail: `It ${turn}.` };
+  if (!passes) return { pickup: null, reroute: null, detail: `It ${turn}.` };
   return {
     pickup: `${parallel} & ${cross}`,
+    reroute: { from: d.from, at: d.at, parallel, back, southbound },
     detail: `It ${turn}, then runs down ${parallel} until ${back}, ${blocks(Math.abs(iBack - iStop))} ${after} of ${cross}.`.replace('runs down', southbound ? 'runs down' : 'runs up'),
   };
 }
@@ -248,6 +253,7 @@ function detourInfo(a) {
     impacts[id] = {
       skipped: true,
       pickup: ex?.pickup || null,
+      reroute: ex?.reroute || null,
       detail: ex?.detail || null,
       text: ex?.pickup ? `Detour: catch it at ${ex.pickup}` : `Detour: skips this stop (leaves ${d.from} at ${d.at})`,
     };
@@ -266,6 +272,31 @@ function detourInfo(a) {
     headline = `${d.dir} ${route} detoured off ${d.from} at ${d.at}${via}.`;
   }
   return { headline, detail, impacts };
+}
+
+// While a detour moves a service onto a parallel street, its stops on the page
+// move too: 17th & Norris becomes Broad & Norris. SEPTA's predictions still
+// follow the regular route, so times there are estimated from the time at the
+// same cross street on the regular route plus a couple of minutes for the jog.
+const DETOUR_EXTRA_MS = 2 * 60_000;
+
+function detouredStops(svc, rr) {
+  const iTurn = gridIdx(rr.at), iBack = gridIdx(rr.back);
+  return svc.window.map(([sid, name]) => {
+    const cross = name.split('&')[1]?.trim();
+    const i = cross ? gridIdx(cross) : -1;
+    if (i < 0) return { id: sid, name, moved: false };
+    if (i === iTurn) return { id: sid, name, moved: false, note: 'detour turns here' };
+    const between = rr.southbound ? iTurn < i && i < iBack : iBack < i && i < iTurn;
+    return between ? { id: sid, name: `${rr.parallel} & ${cross}`, moved: true } : { id: sid, name, moved: false };
+  });
+}
+
+async function reroutes() {
+  const list = await alerts().catch(() => []);
+  const out = {};
+  for (const a of list) for (const [id, imp] of Object.entries(a.impacts)) if (imp.reroute && !out[id]) out[id] = imp.reroute;
+  return out;
 }
 
 // Why an alert is high priority for the commute, or null.
@@ -349,7 +380,11 @@ async function departures(svc, limit = 4) {
   for (const d of out) {
     if (dest[d.trip]) d.dest = dest[d.trip];
   }
-  return out.filter((d) => d.t > now - 30_000).sort((a, b) => a.t - b.t).slice(0, limit);
+  const upcoming = out.filter((d) => d.t > now - 30_000).sort((a, b) => a.t - b.t);
+  for (const d of upcoming) if (SERVICE_NAMES[d.route]) d.service = SERVICE_NAMES[d.route];
+  // Split services (local + express) keep the next few of each route.
+  if (svc.split) return svc.routes.flatMap((r) => upcoming.filter((d) => d.route === r).slice(0, limit)).sort((a, b) => a.t - b.t);
+  return upcoming.slice(0, limit);
 }
 
 async function board() {
@@ -361,7 +396,19 @@ async function board() {
   const deps = Object.fromEntries(ids.map((id, i) => [id, results[i]]));
   const impacts = {};
   for (const a of alertList || []) for (const [id, imp] of Object.entries(a.impacts)) impacts[id] ||= imp.text;
+  const rr = {};
+  for (const a of alertList || []) for (const [id, imp] of Object.entries(a.impacts)) if (imp.reroute) rr[id] ||= imp.reroute;
+
+  // Overnight, once the B has closed: show the night-only rows (Owl bus, 4/16
+  // on Broad) and hide anything else that isn't running. B rows always stay.
+  const now = Date.now();
+  const soon = (id) => (deps[id] || []).some((d) => d.t < now + NIGHT_WINDOW_MS);
+  const isB = (id) => services[id].routes.some((r) => r === 'B1' || r === 'B2');
+  const bIds = ids.filter((id) => services[id].routes.includes('B1'));
+  const bClosed = bIds.length > 0 && bIds.every((id) => !(deps[id] || []).some((d) => d.route === 'B1' && d.t < now + B_CLOSED_GAP_MS));
+  const shown = (id) => (services[id].nightOnly ? bClosed && soon(id) : !bClosed || isB(id) || soon(id));
   return {
+    bClosed,
     now: Date.now(),
     alerts: alertList || [],
     alertsError: alertList === null,
@@ -369,16 +416,29 @@ async function board() {
       ...sec,
       groups: sec.groups.map((g) => ({
         title: g.title,
-        services: g.services.map((id) => ({ ...publicService(id, deps[id]), impact: impacts[id] || null })),
+        services: g.services.filter(shown).map((id) => ({ ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
       })),
     })),
   };
 }
 
+function anchorName(id, rr) {
+  const svc = services[id];
+  return detouredStops(svc, rr).find((x) => x.id === svc.anchor).name;
+}
+
+// Departures at a stop the detour moved: shift the estimate and mark it.
+function shiftForDetour(id, deps, rr) {
+  if (!deps || !rr) return deps;
+  const svc = services[id];
+  if (!detouredStops(svc, rr).find((x) => x.id === svc.anchor).moved) return deps;
+  return deps.map((d) => ({ ...d, t: d.t + DETOUR_EXTRA_MS, approx: true }));
+}
+
 function publicService(id, deps) {
   const s = services[id];
   return {
-    id, routes: s.routes, routeLabel: s.routeLabel || s.routes.join('/'), mode: s.mode, color: s.color,
+    id, routes: s.routes, split: !!s.split, routeLabel: s.routeLabel || s.routes.join('/'), mode: s.mode, color: s.color,
     label: s.label, towards: s.towards, stopName: s.stopName,
     error: deps === null,
     deps: deps || [],
@@ -386,34 +446,46 @@ function publicService(id, deps) {
 }
 
 // Times at the stops around the anchor for the next few trips.
+// The id a route uses for a window stop; null when that route skips it.
+function routeStopId(svc, route, sid) {
+  const map = svc.routeStops?.[route];
+  return map ? (map[sid] ?? null) : sid;
+}
+
 async function detail(id) {
   const svc = services[id];
   if (!svc) return null;
-  const deps = await departures(svc, 3);
+  const rr = (await reroutes())[id] || null;
+  const stopList = rr ? detouredStops(svc, rr) : svc.window.map(([sid, name]) => ({ id: sid, name, moved: false }));
+  const deps = (await departures(svc, 3)).slice(0, 3);
   const rt = deps.some((d) => d.live) ? await getRealtime().catch(() => null) : null;
   const anchorIdx = svc.window.findIndex(([sid]) => sid === svc.anchor);
   const needSched = deps.some((d) => !d.live);
   const schedAt = {};
   if (needSched) {
     await Promise.all(svc.window.flatMap(([sid]) => svc.routes.map(async (r) => {
-      const list = await getSchedule(sid, r, 10).catch(() => []);
+      const rsid = routeStopId(svc, r, sid);
+      if (!rsid) return;
+      const list = await getSchedule(rsid, r, 10).catch(() => []);
       for (const s of list) (schedAt[sid] ||= {})[s.trip] = s.t;
     })));
   }
   const trips = deps.map((d) => {
     const times = svc.window.map(([sid], i) => {
+      if (!routeStopId(svc, d.route, sid)) return 'skip';
       let t = null;
       if (d.live) t = rt?.trips.get(d.trip)?.stops.get(sid) ?? null;
       else t = schedAt[sid]?.[d.trip] ?? null;
       if (t === null && i < anchorIdx) return 'passed';
-      return t;
+      return t !== null && stopList[i].moved ? t + DETOUR_EXTRA_MS : t;
     });
-    return { trip: d.trip, route: d.route, live: d.live, dest: d.dest, vehicle: d.vehicle, times };
+    return { trip: d.trip, route: d.route, service: d.service || null, live: d.live, dest: d.dest, vehicle: d.vehicle, times };
   });
   return {
     now: Date.now(),
-    service: publicService(id, deps),
-    stops: svc.window.map(([sid, name]) => ({ id: sid, name, anchor: sid === svc.anchor })),
+    service: publicService(id, shiftForDetour(id, deps, rr)),
+    detour: rr ? `Detour: ${rr.parallel} stops replace ${rr.from} between ${rr.at} and ${rr.back}. SEPTA's predictions follow the regular route, so times marked ~ are estimates.` : null,
+    stops: stopList.map((x) => ({ id: x.id, name: x.name, note: x.note || null, approx: x.moved, anchor: x.id === svc.anchor })),
     trips,
   };
 }

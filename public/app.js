@@ -31,9 +31,9 @@ function h(tag, attrs, ...kids) {
 const now = () => Date.now() + skew;
 const mins = (t) => Math.max(0, Math.floor((t - now()) / 60000));
 const clock = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M/, (_, a) => a.toLowerCase());
-function minsLabel(t) {
+function minsLabel(t, approx) {
   const m = mins(t);
-  return m === 0 ? 'Now' : m >= 60 ? clock(t) : String(m);
+  return (approx ? '~' : '') + (m === 0 ? 'Now' : m >= 60 ? clock(t) : String(m));
 }
 const shortWhen = (t) => (mins(t) >= 60 ? clock(t) : String(mins(t)));
 const mark = (d) => (d.live ? h('span', { class: 'live-dot', title: 'Live' }) : h('span', { class: 'sched-mark', title: 'Scheduled' }, 's'));
@@ -41,7 +41,12 @@ const mark = (d) => (d.live ? h('span', { class: 'live-dot', title: 'Live' }) : 
 // ---- section order --------------------------------------------------------
 
 // Both sections are shown; the one that fits the time of day comes first.
+// Between semesters "From home" stays on top all day. Temple Law's spring
+// 2027 classes start January 11 (law.temple.edu academic calendar).
+const SEMESTER_STARTS = Date.UTC(2027, 0, 11, 5); // midnight in Philadelphia
+
 function sectionOrder(secs) {
+  if (Date.now() < SEMESTER_STARTS) return [...secs].sort((x, y) => (y.id === 'school') - (x.id === 'school'));
   const hour = +new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' });
   const first = hour < 13 ? 'school' : 'home';
   return [...secs].sort((x, y) => (y.id === first) - (x.id === first));
@@ -49,15 +54,38 @@ function sectionOrder(secs) {
 
 // ---- rendering -----------------------------------------------------------
 
+const etDay = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York' });
+const weekday = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short' });
+
+// Local + express (Spring Garden): one line per route. A route whose next
+// train is an hour or more away "resumes" then.
+function renderSplitWhen(svc) {
+  return h('div', { class: 'when split' }, svc.routes.map((r) => {
+    const list = svc.deps.filter((d) => d.route === r && d.t > now() - 30_000);
+    const pill = h('span', { class: 'svc-pill', style: `background:${svc.color}` }, r);
+    if (!list.length) return h('div', { class: 'split-line' }, pill, h('span', { class: 'resumes' }, 'not running'));
+    const [first, ...rest] = list;
+    if (mins(first.t) >= 60) {
+      const day = etDay(first.t) === etDay(now()) ? '' : weekday(first.t) + ' ';
+      return h('div', { class: 'split-line' }, pill, h('span', { class: 'resumes' }, `resumes ${day}${clock(first.t)}`));
+    }
+    return h('div', { class: 'split-line' }, pill,
+      h('span', { class: 'split-next' }, mark(first), mins(first.t) === 0 ? 'Now' : mins(first.t), mins(first.t) > 0 && h('small', null, 'min')),
+      rest.length > 0 && h('span', { class: 'split-then' }, rest.slice(0, 1).map((d) => shortWhen(d.t)).join(', ')),
+    );
+  }));
+}
+
 function renderWhen(svc) {
+  if (svc.split && svc.deps.length) return renderSplitWhen(svc);
   if (svc.error && !svc.deps.length) return h('div', { class: 'when' }, h('div', { class: 'none' }, 'unavailable'));
   const deps = svc.deps.filter((d) => d.t > now() - 30_000);
   if (!deps.length) return h('div', { class: 'when' }, h('div', { class: 'none' }, 'none soon'));
   const [first, ...rest] = deps;
-  const m = minsLabel(first.t);
+  const m = minsLabel(first.t, first.approx);
   return h('div', { class: 'when' },
-    h('div', { class: 'next' }, mark(first), m, m !== 'Now' && mins(first.t) < 60 && h('small', null, 'min')),
-    rest.length > 0 && h('div', { class: 'then' }, 'then ', rest.slice(0, 2).map((d) => shortWhen(d.t)).join(', ')),
+    h('div', { class: 'next' }, mark(first), m, mins(first.t) > 0 && mins(first.t) < 60 && h('small', null, 'min')),
+    rest.length > 0 && h('div', { class: 'then' }, 'then ', rest.slice(0, 2).map((d) => (d.approx ? '~' : '') + shortWhen(d.t)).join(', ')),
   );
 }
 
@@ -77,20 +105,23 @@ function renderDetail(svc) {
     h('table', null,
       h('thead', null, h('tr', null,
         h('th', null, 'Stop'),
-        det.trips.map((t) => h('th', null, mark(t), routeTag(svc, t), t.live && t.vehicle ? `#${t.vehicle}` : (t.live ? 'live' : 'sched'))),
+        det.trips.map((t) => h('th', null, mark(t), t.service ? `${t.route} ${t.service.toLowerCase()}` : [routeTag(svc, t), t.live && t.vehicle ? `#${t.vehicle}` : (t.live ? 'live' : 'sched')])),
       )),
       h('tbody', null, det.stops.map((s, i) => h('tr', { class: s.anchor ? 'anchor' : null },
-        h('td', null, s.name),
+        h('td', null, s.name, s.note && h('span', { class: 'stop-note' }, s.note)),
         det.trips.map((t) => {
           const v = t.times[i];
           if (v === 'passed') return h('td', { class: 'passed' }, 'passed');
+          if (v === 'skip') return h('td', { class: 'na' }, 'skips');
           if (v == null) return h('td', { class: 'na' }, '—');
           const m = mins(v);
-          if (m >= 60) return h('td', null, clock(v));
-          return h('td', null, m === 0 ? 'Now' : `${m} min`, h('span', { class: 'clock' }, clock(v)));
+          const tilde = s.approx ? '~' : '';
+          if (m >= 60) return h('td', null, tilde + clock(v));
+          return h('td', null, tilde + (m === 0 ? 'Now' : `${m} min`), h('span', { class: 'clock' }, tilde + clock(v)));
         }),
       ))),
     ),
+    det.detour && h('div', { class: 'note detour-note' }, det.detour),
     h('div', { class: 'note' },
       anyLive && 'Live trips use SEPTA’s GPS predictions. ',
       anySched && (svc.mode === 'subway' ? 'SEPTA has no live tracking for the BSL, so these are scheduled times.' : 'Trips marked “s” are not tracked yet, so they show scheduled times.'),
@@ -109,14 +140,16 @@ function renderService(svc) {
   const isOpen = open.has(svc.id);
   const first = svc.deps[0];
   const dest = first?.dest ? `to ${first.dest}` : `to ${svc.towards}`;
-  const badge = h('div', { class: 'badge' + (svc.routeLabel.length > 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
+  const badge = h('div', { class: 'badge' + (svc.routeLabel.length >= 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
   return h('section', { class: 'svc' },
     h('button', { 'aria-expanded': String(isOpen), onclick: () => toggle(svc.id) },
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
-        h('div', { class: 'where' }, h('span', { class: 'stop' }, svc.stopName), caution(svc)),
-        svc.impact && h('div', { class: 'impact' }, svc.impact),
+        h('div', { class: 'where' }, h('span', { class: 'stop' + (svc.usualStop ? ' detour-stop' : '') }, svc.stopName), caution(svc)),
+        svc.usualStop
+          ? h('div', { class: 'usual' }, `Detour · usually ${svc.usualStop}`)
+          : svc.impact && h('div', { class: 'impact' }, svc.impact),
       ),
       renderWhen(svc),
     ),
@@ -207,8 +240,55 @@ async function refresh() {
     lastOk = Date.now();
   } catch { /* keep showing the last data */ }
   render();
-  for (const id of open.keys()) loadDetail(id);
+  await Promise.all([...open.keys()].map(loadDetail));
 }
+
+// ---- pull to refresh -----------------------------------------------------
+// Saved to the home screen, the page runs without Safari's own
+// pull-to-refresh, so do it ourselves: drag down from the top and let go.
+
+const PULL_THRESHOLD = 70;
+const ptr = document.getElementById('ptr');
+const ptrText = ptr.querySelector('span');
+let pullStart = null, pullDist = 0, refreshing = false;
+
+function setPull(dist, label) {
+  pullDist = dist;
+  ptr.style.height = `${dist}px`;
+  ptr.classList.toggle('ready', dist >= PULL_THRESHOLD);
+  if (label) ptrText.textContent = label;
+}
+
+document.addEventListener('touchstart', (e) => {
+  if (refreshing || window.scrollY > 0 || e.touches.length !== 1) return;
+  pullStart = e.touches[0].clientY;
+}, { passive: true });
+
+document.addEventListener('touchmove', (e) => {
+  if (pullStart === null) return;
+  const dy = e.touches[0].clientY - pullStart;
+  if (dy <= 0 || window.scrollY > 0) { if (pullDist) setPull(0); return; }
+  e.preventDefault(); // keep the page from rubber-banding while we pull
+  ptr.style.transition = 'none';
+  const dist = Math.min(110, dy * 0.5);
+  setPull(dist, dist >= PULL_THRESHOLD ? 'Release to refresh' : 'Pull to refresh');
+}, { passive: false });
+
+async function endPull() {
+  if (pullStart === null) return;
+  pullStart = null;
+  ptr.style.transition = '';
+  if (pullDist < PULL_THRESHOLD) { setPull(0); return; }
+  refreshing = true;
+  ptr.classList.add('busy');
+  setPull(48, 'Refreshing…');
+  await refresh();
+  refreshing = false;
+  ptr.classList.remove('busy');
+  setPull(0);
+}
+document.addEventListener('touchend', endPull);
+document.addEventListener('touchcancel', endPull);
 
 refresh();
 setInterval(refresh, REFRESH_MS);

@@ -7,6 +7,8 @@
 
 const BUS = '#2a2a2a';
 const BSL = '#F26100';
+// Broad Street Line: B1 is the local, B2 the express (weekday peaks only).
+const SERVICE_NAMES = { B1: 'Local', B2: 'Express' };
 
 const services = {
   // ---- Going to school: around 17th & Spring Garden ----
@@ -21,8 +23,11 @@ const services = {
     ],
   },
   'school-bsl-nb': {
-    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
-    label: 'Northbound', towards: 'Fern Rock', stopName: 'Spring Garden station',
+    // Spring Garden is an express stop: show the local (B1) and express (B2).
+    routes: ['B1', 'B2'], split: true,
+    // Window stop -> that route's stop id; a stop missing here is skipped.
+    routeStops: { B2: { '32140': '32140', '33030': '32141', '32142': '32142', '32143': '32143', '32147': '32147' } }, mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Spring Garden',
     anchor: '32143',
     window: [
       ['32140', 'Walnut-Locust'], ['33030', 'City Hall'], ['32142', 'Race-Vine'],
@@ -41,8 +46,9 @@ const services = {
     ],
   },
   'school-bsl-sb': {
-    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
-    label: 'Southbound', towards: 'NRG', stopName: 'Spring Garden station',
+    routes: ['B1', 'B2'], split: true,
+    routeStops: { B2: { '20966': '20966', '1279': '1279', '1280': '1280', '33029': '1281', '1282': '1282' } }, mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Southbound', towards: 'NRG', stopName: 'Spring Garden',
     anchor: '1279',
     window: [
       ['1277', 'Cecil B. Moore'], ['20966', 'Girard'], ['1278', 'Fairmount'],
@@ -92,6 +98,48 @@ const services = {
     ],
   },
 
+  // ---- Overnight, while the B is closed: buses on Broad at Spring Garden ----
+  'school-owl-nb': {
+    routes: ['B1_OWL'], mode: 'bus', color: BSL, routeLabel: 'OWL', nightOnly: true,
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Broad & Spring Garden',
+    anchor: '17265',
+    window: [
+      ['10266', 'Market & 15th'], ['17262', 'Broad & Race'], ['17263', 'Broad & Vine'],
+      ['17265', 'Broad & Spring Garden'],
+      ['17268', 'Broad & Ridge'], ['164', 'Broad & Girard'], ['17277', 'Broad & Cecil B Moore'],
+    ],
+  },
+  'school-owl-sb': {
+    routes: ['B1_OWL'], mode: 'bus', color: BSL, routeLabel: 'OWL', nightOnly: true,
+    label: 'Southbound', towards: 'NRG', stopName: 'Broad & Spring Garden',
+    anchor: '17168',
+    window: [
+      ['17162', 'Broad & Cecil B Moore'], ['143', 'Broad & Girard'], ['17165', 'Broad & Ridge'],
+      ['17168', 'Broad & Spring Garden'],
+      ['31123', 'Broad & Vine'], ['17170', 'Broad & Race'], ['31564', '15th & Market'],
+    ],
+  },
+  'school-broad-nb': {
+    routes: ['4', '16'], mode: 'bus', color: BUS, routeLabel: '4/16', nightOnly: true,
+    label: 'Northbound', towards: 'Fern Rock / Cheltenham-Ogontz', stopName: 'Broad & Spring Garden',
+    anchor: '17265',
+    window: [
+      ['17262', 'Broad & Race'], ['17263', 'Broad & Vine'], ['17264', 'Broad & Callowhill'],
+      ['17265', 'Broad & Spring Garden'],
+      ['17266', 'Broad & Green'], ['17267', 'Broad & Wallace'], ['17268', 'Broad & Ridge'],
+    ],
+  },
+  'school-broad-sb': {
+    routes: ['4', '16'], mode: 'bus', color: BUS, routeLabel: '4/16', nightOnly: true,
+    label: 'Southbound', towards: 'City Hall / Broad-Pattison', stopName: 'Broad & Spring Garden',
+    anchor: '17168',
+    window: [
+      ['17165', 'Broad & Ridge'], ['17166', 'Broad & Wallace'], ['17167', 'Broad & Green'],
+      ['17168', 'Broad & Spring Garden'],
+      ['17169', 'Broad & Callowhill'], ['31123', 'Broad & Vine'], ['17170', 'Broad & Race'],
+    ],
+  },
+
   // ---- Going home: around Broad & Montgomery (Beasley School of Law) ----
   'home-2-sb': {
     routes: ['2'], mode: 'bus', color: BUS,
@@ -104,8 +152,8 @@ const services = {
     ],
   },
   'home-bsl-sb': {
-    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
-    label: 'Southbound', towards: 'NRG', stopName: 'Cecil B. Moore station',
+    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Southbound', towards: 'NRG', stopName: 'Cecil B. Moore',
     anchor: '1277',
     window: [
       ['142', 'Allegheny'], ['2439', 'North Philadelphia'], ['1276', 'Susquehanna-Dauphin'],
@@ -124,8 +172,8 @@ const services = {
     ],
   },
   'home-bsl-nb': {
-    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'BSL',
-    label: 'Northbound', towards: 'Fern Rock', stopName: 'Cecil B. Moore station',
+    routes: ['B1'], mode: 'subway', color: BSL, routeLabel: 'B',
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Cecil B. Moore',
     anchor: '32148',
     window: [
       ['32143', 'Spring Garden'], ['32146', 'Fairmount'], ['32147', 'Girard'],
@@ -150,14 +198,14 @@ const sections = [
     id: 'school', title: 'From home',
     groups: [
       { title: 'Daily drivers', services: ['school-2-nb', 'school-bsl-nb'] },
-      { title: 'Other departures', services: ['school-43-eb', 'school-43-wb', 'school-33-sb', 'school-33-nb', 'school-2-sb', 'school-bsl-sb'] },
+      { title: 'Other departures', services: ['school-owl-nb', 'school-owl-sb', 'school-broad-nb', 'school-broad-sb', 'school-43-eb', 'school-43-wb', 'school-33-sb', 'school-33-nb', 'school-2-sb', 'school-bsl-sb'] },
     ],
   },
   {
     id: 'home', title: 'From Temple',
     groups: [
       { title: 'Daily drivers', services: ['home-2-sb', 'home-bsl-sb'] },
-      { title: 'Other departures', services: ['home-broad-sb', 'home-2-nb', 'home-bsl-nb'] },
+      { title: 'Other departures', services: ['home-broad-sb', 'home-bsl-nb'] },
     ],
   },
 ];
@@ -191,4 +239,4 @@ const crossStreets = [
 // Streets that run north-south through that corridor.
 const avenues = ['Broad', '15th', '16th', '17th', '18th', '19th', '20th'];
 
-module.exports = { services, sections, commuteWatch, crossStreets, avenues };
+module.exports = { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES };
