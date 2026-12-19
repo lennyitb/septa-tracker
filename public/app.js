@@ -143,6 +143,7 @@ function renderService(svc) {
   const badge = h('div', { class: 'badge' + (svc.routeLabel.length >= 5 ? ' tiny' : svc.routeLabel.length >= 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
   return h('section', { class: 'svc' },
     h('button', { 'aria-expanded': String(isOpen), onclick: () => toggle(svc.id) },
+      svc.badge && h('div', { class: 'best-row' }, h('span', { class: 'best-badge' }, svc.badge.text, h('span', null, ` · ${svc.badge.detail}`))),
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
@@ -200,36 +201,10 @@ function renderPriorityBanners() {
   }));
 }
 
-// "Best way to PATCO" from home: the 2 or the B, whichever makes the
-// earliest PATCO train (leaving as late as possible).
-function patcoOption(o, best) {
-  const m = mins(o.leave);
-  const leave = m === 0 ? 'leave now' : m >= 60 ? `leave ${clock(o.leave)}` : `leave in ${m} min`;
-  const name = o.serviceName ? `${o.route} ${o.serviceName.toLowerCase()}` : o.routeLabel;
-  return h('div', { class: 'plan-opt' + (best ? ' best' : '') },
-    h('span', { class: 'mini-badge', style: `background:${o.color}` }, o.routeLabel),
-    h('div', { class: 'plan-main' },
-      h('div', null, h('b', null, name), ` · ${leave} `, mark(o)),
-      h('div', { class: 'plan-sub' }, `${o.transferName} ${o.approx ? '~' : ''}${clock(o.arrive)}, then walk`)),
-    h('div', { class: 'plan-train' }, h('small', null, best ? 'Best · PATCO' : 'PATCO'), h('b', null, clock(o.patco))),
-  );
-}
-
-function renderPatcoPlan() {
-  const p = data.patcoPlan;
-  if (!p || !p.best) return null;
-  return h('div', { class: 'plan' },
-    h('div', { class: 'plan-title' }, `To PATCO at ${p.stopName}`),
-    patcoOption(p.best, true),
-    p.others.map((o) => patcoOption(o, false)),
-  );
-}
-
 function render() {
   if (!data) return;
   boardEl.replaceChildren(...[renderPriorityBanners(), ...sectionOrder(data.sections).map((sec) => [
     h('div', { class: 'sec-head' }, h('h3', null, sec.title)),
-    sec.id === 'school' && renderPatcoPlan(),
     sec.groups.map((g) => [h('h2', null, g.title), g.services.map(renderService)]),
   ])].flat(Infinity).filter(Boolean));
   const age = Math.round((Date.now() - lastOk) / 1000);

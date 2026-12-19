@@ -12,7 +12,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan } = require('./config');
+const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan, fromPatcoPlan } = require('./config');
 const patco = require('./patco');
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -353,6 +353,7 @@ async function alerts() {
 
 // Next departures at a service's anchor stop, merging realtime + schedule.
 const localMidnight = (y, m, d) => localToEpoch(y, m, d, 0, 0);
+const clockText = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M/, (_, a) => a.toLowerCase());
 
 async function departures(svc, limit = 4) {
   if (svc.source === 'patco') return patco.departuresAt(svc.anchor, svc.dir, localMidnight, limit);
@@ -433,11 +434,35 @@ async function planPatco() {
   return { stopName: patcoPlan.stopName, best, others };
 }
 
+// Off the next westbound PATCO at 15-16th & Locust: which of the 2 or the B
+// gets home to Spring Garden first.
+async function planFromPatco() {
+  const now = Date.now();
+  const rt = await getRealtime().catch(() => null);
+  const [train] = await patco.departuresAt(fromPatcoPlan.patcoStop, fromPatcoPlan.dir, localMidnight, 1);
+  if (!train) return null;
+  const options = [];
+  for (const o of fromPatcoPlan.options) {
+    const svc = services[o.service];
+    const ready = train.t + o.walkMin * 60_000;
+    const deps = (await departures(svc, 6)).filter((d) => d.t >= ready);
+    for (const d of deps) {
+      const home = await timeAtStop(svc, d, o.homeStop, rt);
+      if (!home) continue;
+      options.push({ service: o.service, route: d.route, leave: d.t, home, homeName: o.homeName });
+      break;
+    }
+  }
+  const best = options.sort((a, b) => a.home - b.home)[0] || null;
+  return { train: train.t, best, options };
+}
+
 async function board() {
   const ids = Object.keys(services);
-  const [alertList, plan, ...results] = await Promise.all([
+  const [alertList, plan, fromPlan, ...results] = await Promise.all([
     alerts().catch(() => null),
     planPatco().catch((e) => { console.error('patco plan', e.message); return null; }),
+    planFromPatco().catch((e) => { console.error('from patco plan', e.message); return null; }),
     ...ids.map((id) => departures(services[id]).catch(() => null)),
   ]);
   const deps = Object.fromEntries(ids.map((id, i) => [id, results[i]]));
@@ -457,6 +482,7 @@ async function board() {
   return {
     bClosed,
     patcoPlan: plan,
+    fromPatcoPlan: fromPlan,
     now: Date.now(),
     alerts: alertList || [],
     alertsError: alertList === null,
@@ -464,7 +490,9 @@ async function board() {
       ...sec,
       groups: sec.groups.map((g) => ({
         title: g.title,
-        services: g.services.filter(shown).map((id) => ({ ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
+        services: g.services.filter(shown).map((id) => ({
+          badge: plan?.best?.service === id ? { text: 'Best for PATCO', detail: `${clockText(plan.best.patco)} train` }
+            : fromPlan?.best?.service === id ? { text: 'Best from PATCO', detail: `home ${clockText(fromPlan.best.home)}` } : null, ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
       })),
     })),
   };
@@ -580,4 +608,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log(`listening on :${PORT}`));
 }
 
-module.exports = { planPatco, parseTripUpdates, parseSeptaDate, departures, detail, board, alerts, htmlToText };
+module.exports = { planFromPatco, planPatco, parseTripUpdates, parseSeptaDate, departures, detail, board, alerts, htmlToText };

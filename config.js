@@ -254,11 +254,6 @@ Object.assign(services, {
     label: 'Westbound', towards: 'Philadelphia', stopName: 'Haddonfield',
     anchor: '4', window: around(patcoWest, '4'),
   },
-  'hf-patco-eb': {
-    routes: ['PATCO'], source: 'patco', dir: '1', mode: 'subway', color: PATCO, routeLabel: 'PATCO',
-    label: 'Eastbound', towards: 'Lindenwold', stopName: 'Haddonfield',
-    anchor: '4', window: around(patcoEast, '4'),
-  },
 });
 
 // "Best way to PATCO" from home: ride the 2 or the B into Center City and
@@ -268,6 +263,16 @@ const patcoPlan = {
   options: [
     { service: 'school-2-sb', transferStop: '15400', transferName: '17th & Locust', walkMin: 4 },
     { service: 'school-bsl-sb', transferStop: '1282', transferName: 'Walnut-Locust', walkMin: 4 },
+  ],
+};
+
+// "Best from PATCO" in Center City: off the next westbound PATCO train at
+// 15-16th & Locust, walk to the 2 or the B and ride home to Spring Garden.
+const fromPatcoPlan = {
+  patcoStop: '14', dir: '0',
+  options: [
+    { service: 'cc-2-nb', walkMin: 4, homeStop: '13188', homeName: '16th & Spring Garden' },
+    { service: 'cc-bsl-nb', walkMin: 4, homeStop: '32143', homeName: 'Spring Garden' },
   ],
 };
 
@@ -297,7 +302,6 @@ const sections = [
     id: 'haddonfield', title: 'From Haddonfield',
     groups: [
       { title: 'Daily drivers', services: ['hf-patco-wb'] },
-      { title: 'Other departures', services: ['hf-patco-eb'] },
     ],
   },
 ];
@@ -331,4 +335,4 @@ const crossStreets = [
 // Streets that run north-south through that corridor.
 const avenues = ['Broad', '15th', '16th', '17th', '18th', '19th', '20th'];
 
-module.exports = { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan };
+module.exports = { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan, fromPatcoPlan };
