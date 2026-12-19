@@ -8,6 +8,12 @@ let data = null;        // last /api/board
 let lastOk = 0;         // when it arrived (local clock)
 let skew = 0;           // server clock - local clock
 const open = new Map(); // service id -> last /api/detail (or null while loading)
+const openAlerts = new Set(); // expanded alert banners (by route)
+
+const ROUTE_STYLE = { B1: { label: 'BSL', color: '#F26100' } };
+const routeLabel = (r) => ROUTE_STYLE[r]?.label || r;
+const routeColor = (r) => ROUTE_STYLE[r]?.color || '#2a2a2a';
+const TYPE_LABEL = { ALERT: 'Alert', DETOUR: 'Detour', ADVISORY: 'Advisory' };
 
 // ---- helpers -------------------------------------------------------------
 
@@ -93,6 +99,12 @@ function renderDetail(svc) {
   );
 }
 
+function chips(svc) {
+  const list = alertsFor(svc.routes);
+  const types = [...new Set(list.map((a) => a.type))].sort();
+  return types.map((t) => h('span', { class: 'chip ' + t.toLowerCase() }, TYPE_LABEL[t] || t));
+}
+
 function renderService(svc) {
   const isOpen = open.has(svc.id);
   const first = svc.deps[0];
@@ -103,20 +115,62 @@ function renderService(svc) {
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
-        h('div', { class: 'where' }, svc.stopName),
+        h('div', { class: 'where' }, h('span', { class: 'stop' }, svc.stopName), ...chips(svc)),
       ),
       renderWhen(svc),
     ),
     isOpen && renderDetail(svc),
+    isOpen && alertsFor(svc.routes).length > 0 && h('div', { class: 'detail-alerts' }, alertsFor(svc.routes).map(alertItem)),
   );
+}
+
+// ---- alerts --------------------------------------------------------------
+
+const alertsFor = (routes) => (data?.alerts || []).filter((a) => a.routes.some((r) => routes.includes(r)));
+const until = (a) => (a.end ? 'until ' + new Date(a.end).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }) : 'until further notice');
+const plural = (n, w) => { w = w.toLowerCase(); return n === 1 ? `1 ${w}` : `${n} ${w.endsWith('y') ? w.slice(0, -1) + 'ies' : w + 's'}`; };
+
+function alertItem(a) {
+  return h('div', { class: 'alert-item' },
+    h('div', { class: 'alert-title' },
+      h('span', { class: 'kind ' + a.type.toLowerCase() }, TYPE_LABEL[a.type] || a.type),
+      a.title || '', h('span', { class: 'until' }, ` · ${until(a)}`)),
+    h('div', { class: 'alert-text' }, a.text),
+  );
+}
+
+function summarize(list) {
+  const counts = {};
+  for (const a of list) counts[a.type] = (counts[a.type] || 0) + 1;
+  return Object.entries(counts).map(([t, n]) => plural(n, TYPE_LABEL[t] || t)).join(', ');
+}
+
+// One banner per route on the page that has something active.
+function renderAlertBanners() {
+  const order = [];
+  for (const sec of data.sections) for (const g of sec.groups) for (const svc of g.services) for (const r of svc.routes) if (!order.includes(r)) order.push(r);
+  const banners = order.map((r) => [r, alertsFor([r])]).filter(([, list]) => list.length);
+  if (!banners.length) return null;
+  return h('div', { class: 'alerts' }, banners.map(([r, list]) => {
+    const isOpen = openAlerts.has(r);
+    const worst = list.some((a) => a.type === 'ALERT' || a.severity === 'SEVERE') ? 'alert' : list.some((a) => a.type === 'DETOUR') ? 'detour' : 'advisory';
+    return h('div', { class: 'banner ' + worst },
+      h('button', { 'aria-expanded': String(isOpen), onclick: () => { isOpen ? openAlerts.delete(r) : openAlerts.add(r); render(); } },
+        h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r)),
+        h('span', { class: 'banner-text' }, h('b', null, summarize(list)), isOpen ? '' : ` · ${list[0].title || list[0].text}`),
+        h('span', { class: 'chev' }, isOpen ? '▴' : '▾'),
+      ),
+      isOpen && h('div', { class: 'banner-body' }, list.map(alertItem)),
+    );
+  }));
 }
 
 function render() {
   if (!data) return;
-  boardEl.replaceChildren(...sectionOrder(data.sections).map((sec) => [
+  boardEl.replaceChildren(...[renderAlertBanners(), ...sectionOrder(data.sections).map((sec) => [
     h('div', { class: 'sec-head' }, h('h3', null, sec.title)),
     sec.groups.map((g) => [h('h2', null, g.title), g.services.map(renderService)]),
-  ]).flat(Infinity));
+  ])].flat(Infinity).filter(Boolean));
   const age = Math.round((Date.now() - lastOk) / 1000);
   updatedEl.textContent = age < 60 ? `Updated ${age < 5 ? 'just now' : age + 's ago'}` : `Last updated ${clock(lastOk + skew)}, retrying…`;
   updatedEl.parentElement.classList.toggle('stale', age >= 90);

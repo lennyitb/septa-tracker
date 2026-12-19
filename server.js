@@ -18,8 +18,10 @@ const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
 const RT_URL = 'https://www3.septa.org/gtfsrt/septa-pa-us/Trip/rtTripUpdates.pb';
 const SCHED_URL = 'https://www3.septa.org/api/BusSchedules/index.php';
+const ALERTS_URL = 'https://www3.septa.org/api/v2/alerts/';
 const RT_TTL = 20_000;
 const SCHED_TTL = 60_000;
+const ALERTS_TTL = 120_000;
 
 // ---------------------------------------------------------------- protobuf
 // Minimal protobuf reader, enough for GTFS-realtime TripUpdates.
@@ -127,8 +129,8 @@ function tzOffset(ts) {
   const p = Object.fromEntries(tzFmt.formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
   return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ts;
 }
-function localToEpoch(y, mo, d, h, mi) {
-  const guess = Date.UTC(y, mo - 1, d, h, mi);
+function localToEpoch(y, mo, d, h, mi, sec = 0) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi, sec);
   let ts = guess - tzOffset(guess);
   ts = guess - tzOffset(ts);
   return ts;
@@ -151,6 +153,60 @@ function getSchedule(stopId, route, n = 8) {
       .map((x) => ({ trip: String(x.trip_id), route, t: parseSeptaDate(x.DateCalender), dest: x.DirectionDesc }))
       .filter((x) => x.t);
   });
+}
+
+// ---------------------------------------------------------------- alerts
+// SEPTA's v2 alerts API returns alerts, advisories and detours for every
+// mode, each tagged with the route ids it applies to. Times are Philly local.
+
+// "2026-12-18 18:07:00.000"
+function parseAlertTime(s) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?/.exec(s || '');
+  return m ? localToEpoch(+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0)) : null;
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…' };
+function htmlToText(html) {
+  return (html || '')
+    .replace(/<\s*(br|\/p|\/li|\/h\d|\/div)[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => {
+      if (e[0] === '#') return String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1));
+      return ENTITIES[e.toLowerCase()] ?? m;
+    })
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+}
+
+const PAGE_ROUTES = new Set(Object.values(services).flatMap((s) => s.routes));
+const TYPE_ORDER = { ALERT: 0, DETOUR: 1, ADVISORY: 2 };
+const SEVERITY_ORDER = { SEVERE: 0, WARNING: 1 };
+
+const getAllAlerts = () => cached('alerts', ALERTS_TTL, async () => {
+  const data = await (await fetchWithTimeout(ALERTS_URL)).json();
+  return Array.isArray(data) ? data : [];
+});
+
+async function alerts() {
+  const now = Date.now();
+  const list = await getAllAlerts();
+  return list
+    .map((a) => ({
+      id: String(a.alert_id),
+      type: a.type === 'DETOUR' || a.effect === 'DETOUR' ? 'DETOUR' : (a.type || 'ADVISORY'),
+      severity: a.severity,
+      routes: (a.routes || []).filter((r) => PAGE_ROUTES.has(r)),
+      allRoutes: (a.routes || []).length,
+      title: htmlToText(a.subject) || null,
+      text: htmlToText(a.message),
+      start: parseAlertTime(a.start),
+      end: parseAlertTime(a.end),
+    }))
+    .filter((a) => a.routes.length && (!a.start || a.start <= now) && (!a.end || a.end > now))
+    .sort((x, y) => (TYPE_ORDER[x.type] ?? 3) - (TYPE_ORDER[y.type] ?? 3)
+      || (SEVERITY_ORDER[x.severity] ?? 2) - (SEVERITY_ORDER[y.severity] ?? 2)
+      || (y.start || 0) - (x.start || 0));
 }
 
 // ---------------------------------------------------------------- logic
@@ -188,10 +244,15 @@ async function departures(svc, limit = 4) {
 
 async function board() {
   const ids = Object.keys(services);
-  const results = await Promise.all(ids.map((id) => departures(services[id]).catch(() => null)));
+  const [alertList, ...results] = await Promise.all([
+    alerts().catch(() => null),
+    ...ids.map((id) => departures(services[id]).catch(() => null)),
+  ]);
   const deps = Object.fromEntries(ids.map((id, i) => [id, results[i]]));
   return {
     now: Date.now(),
+    alerts: alertList || [],
+    alertsError: alertList === null,
     sections: sections.map((sec) => ({
       ...sec,
       groups: sec.groups.map((g) => ({
@@ -283,4 +344,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log(`listening on :${PORT}`));
 }
 
-module.exports = { parseTripUpdates, parseSeptaDate, departures, detail, board };
+module.exports = { parseTripUpdates, parseSeptaDate, departures, detail, board, alerts, htmlToText };

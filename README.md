@@ -7,6 +7,7 @@ https://septa.lenny.zone.
 - Two sections on one page: **From home** (17th & Spring Garden) and **From Temple** (Beasley School of Law) (whichever fits the time of day comes first).
 - Each section has **Daily drivers** (Route 2 and the BSL) and **Other departures**
   (the 43 on Spring Garden, the 33 on 19th/20th, the 4/16 on Broad, and the 2/BSL going the other way).
+- Banners at the top show SEPTA alerts, detours and advisories that are active now for the routes on the page, one per route (tap to read them). Rows for affected routes get a small Detour/Alert/Advisory tag.
 - The big number is minutes until the next departure at the stop she uses. Tap a row to see
   times at three stops before and after it for the next three trips.
 
@@ -16,6 +17,7 @@ No API key needed.
 
 - Buses: SEPTA's GTFS-realtime TripUpdates feed (`/gtfsrt/septa-pa-us/Trip/rtTripUpdates.pb`),
   which has GPS-based predictions for every remaining stop of every running trip. Shown with a green dot.
+- Alerts and detours: the v2 alerts API (`/api/v2/alerts/`), filtered to the page's routes and to what is active now, cached 2 min.
 - Trips that have not started yet, and the whole Broad Street Line (SEPTA publishes no realtime
   feed for it), come from the BusSchedules API and are marked "s" for scheduled.
 
