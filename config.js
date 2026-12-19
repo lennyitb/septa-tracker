@@ -163,7 +163,7 @@ const sections = [
     id: 'home', title: 'From Temple',
     groups: [
       { title: 'Daily drivers', services: ['home-2-sb', 'home-bsl-sb'] },
-      { title: 'Other departures', services: ['home-broad-sb', 'home-2-nb', 'home-bsl-nb'] },
+      { title: 'Other departures', services: ['home-broad-sb', 'home-bsl-nb'] },
     ],
   },
 ];
