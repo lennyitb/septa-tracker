@@ -114,7 +114,7 @@ function renderService(svc) {
 function render() {
   if (!data) return;
   boardEl.replaceChildren(...sectionOrder(data.sections).map((sec) => [
-    h('div', { class: 'sec-head' }, h('h3', null, sec.title), h('div', { class: 'subtitle' }, sec.subtitle)),
+    h('div', { class: 'sec-head' }, h('h3', null, sec.title)),
     sec.groups.map((g) => [h('h2', null, g.title), g.services.map(renderService)]),
   ]).flat(Infinity));
   const age = Math.round((Date.now() - lastOk) / 1000);
