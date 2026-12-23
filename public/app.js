@@ -94,6 +94,13 @@ function routeTag(svc, d) {
   return svc.routes.length > 1 ? d.route + ' ' : '';
 }
 
+// Lines with no live tracking at all, named with the agency that runs them.
+function noTrackingNote(svc) {
+  const [agency, line] = svc.routes.includes('PATCO') ? ['DRPA', 'the PATCO']
+    : svc.routes.includes('L1') ? ['SEPTA', 'the L'] : ['SEPTA', 'the BSL'];
+  return `${agency} has no live tracking for ${line}, so these are scheduled times.`;
+}
+
 function renderDetail(svc) {
   const det = open.get(svc.id);
   if (!det) return h('div', { class: 'detail' }, h('div', { class: 'loading' }, 'Loading nearby stops…'));
@@ -124,7 +131,7 @@ function renderDetail(svc) {
     det.detour && h('div', { class: 'note detour-note' }, det.detour),
     h('div', { class: 'note' },
       anyLive && 'Live trips use SEPTA’s GPS predictions. ',
-      anySched && (svc.mode === 'subway' ? 'SEPTA has no live tracking for the BSL, so these are scheduled times.' : 'Trips marked “s” are not tracked yet, so they show scheduled times.'),
+      anySched && (svc.mode === 'subway' ? noTrackingNote(svc) : 'Trips marked “s” are not tracked yet, so they show scheduled times.'),
     ),
   );
 }
