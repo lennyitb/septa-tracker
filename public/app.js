@@ -9,7 +9,8 @@ let lastOk = 0;         // when it arrived (local clock)
 let skew = 0;           // server clock - local clock
 const open = new Map(); // service id -> last /api/detail (or null while loading)
 
-const ROUTE_STYLE = { B1: { label: 'BSL', color: '#F26100' } };
+const B_STYLE = { label: 'B', color: '#F26100' };
+const ROUTE_STYLE = { B1: B_STYLE, B2: B_STYLE, B1_OWL: B_STYLE };
 const routeLabel = (r) => ROUTE_STYLE[r]?.label || r;
 const routeColor = (r) => ROUTE_STYLE[r]?.color || '#2a2a2a';
 const TYPE_LABEL = { ALERT: 'Alert', DETOUR: 'Detour', ADVISORY: 'Advisory' };
@@ -268,7 +269,7 @@ function renderPriorityBanners() {
     const isOpen = openBanners.has(a.id);
     return h('div', { class: 'banner ' + (a.type === 'ALERT' || a.severity === 'SEVERE' ? 'alert' : 'detour') },
       h('button', { 'aria-expanded': String(isOpen), onclick: () => { isOpen ? openBanners.delete(a.id) : openBanners.add(a.id); render(); } },
-        h('span', { class: 'banner-routes' }, a.routes.map((r) => h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r)))),
+        h('span', { class: 'banner-routes' }, [...new Map(a.routes.map((r) => [routeLabel(r), r])).values()].map((r) => h('span', { class: 'mini-badge', style: `background:${routeColor(r)}` }, routeLabel(r)))),
         h('span', null, h('span', { class: 'banner-headline' }, a.headline || a.title || a.text), a.headlineDetail && h('span', { class: 'banner-detail' }, a.headlineDetail)),
         h('span', { class: 'chev' }, isOpen ? '▴' : '▾'),
       ),
