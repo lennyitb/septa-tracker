@@ -334,7 +334,7 @@ function setPull(dist, label) {
 }
 
 document.addEventListener('touchstart', (e) => {
-  if (refreshing || window.scrollY > 0 || e.touches.length !== 1) return;
+  if (refreshing || window.scrollY > 0 || e.touches.length !== 1 || e.target.closest('#trip')) return;
   pullStart = e.touches[0].clientY;
 }, { passive: true });
 

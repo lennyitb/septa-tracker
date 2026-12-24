@@ -12,8 +12,9 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan, fromPatcoPlan } = require('./config');
+const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan, fromPatcoPlan, places, boardAt, firstWalk, tripOptions } = require('./config');
 const patco = require('./patco');
+const { createTrips } = require('./trips');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
@@ -355,12 +356,13 @@ async function alerts() {
 const localMidnight = (y, m, d) => localToEpoch(y, m, d, 0, 0);
 const clockText = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M/, (_, a) => a.toLowerCase());
 
-async function departures(svc, limit = 4) {
+// `ask` is how many scheduled trips to request per route.
+async function departures(svc, limit = 4, ask = 8) {
   if (svc.source === 'patco') return patco.departuresAt(svc.anchor, svc.dir, localMidnight, limit);
   const now = Date.now();
   const [rt, ...scheds] = await Promise.all([
     svc.mode === 'subway' ? null : getRealtime().catch(() => null),
-    ...svc.routes.map((r) => getSchedule(svc.anchor, r).catch(() => [])),
+    ...svc.routes.map((r) => getSchedule(svc.anchor, r, ask).catch(() => [])),
   ]);
   const out = [];
   if (rt) {
@@ -397,16 +399,16 @@ async function departures(svc, limit = 4) {
 // Center City transfer stop, plus the walk, and which PATCO train that makes.
 // The best is the one that makes the earliest train, leaving as late as
 // possible; the other mode's best is shown beside it.
-async function timeAtStop(svc, dep, stopId, rt) {
+async function timeAtStop(svc, dep, stopId, rt, ask = 12) {
   if (dep.live) return rt?.trips.get(dep.trip)?.stops.get(stopId) ?? null;
   const sid = routeStopId(svc, dep.route, stopId);
   if (!sid) return null;
-  const list = await getSchedule(sid, dep.route, 12).catch(() => []);
+  const list = await getSchedule(sid, dep.route, ask).catch(() => []);
   return list.find((x) => x.trip === dep.trip)?.t ?? null;
 }
 
 // Hurrying (running the block, taking stairs fast) roughly halves a walk.
-const runMin = (walkMin) => Math.max(2, Math.ceil(walkMin / 2));
+const runMin = (walkMin) => Math.min(walkMin, Math.max(2, Math.ceil(walkMin / 2)));
 
 async function planPatco() {
   const now = Date.now();
@@ -633,6 +635,21 @@ async function detail(id) {
   };
 }
 
+// ---- Go: door-to-door trips (trips.js)
+
+// No B1 train due soon in either direction at Spring Garden.
+async function bClosedNow() {
+  const lists = await Promise.all(['school-bsl-nb', 'school-bsl-sb'].map((id) => departures(services[id]).catch(() => [])));
+  const by = Date.now() + B_CLOSED_GAP_MS;
+  return !lists.flat().some((d) => d.route === 'B1' && d.t < by);
+}
+
+const trips = createTrips({
+  services, tripOptions, firstWalk, runMin, routeStopId, detouredStops, detourExtraMs: DETOUR_EXTRA_MS,
+  departures, timeAtStop, reroutes, bClosedNow, patco, localMidnight,
+  realtime: () => getRealtime().catch(() => null),
+});
+
 // ---------------------------------------------------------------- http
 
 const PUBLIC = path.join(__dirname, 'public');
@@ -651,6 +668,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/detail') {
       const d = await detail(url.searchParams.get('id'));
       return d ? sendJson(res, 200, d) : sendJson(res, 404, { error: 'unknown service' });
+    }
+    if (url.pathname === '/api/places') return sendJson(res, 200, { places, boardAt, ways: trips.firstServices() });
+    if (url.pathname === '/api/trip') {
+      const q = trips.parseQuery(url.searchParams);
+      return q ? sendJson(res, 200, q.follow ? await trips.follow(q) : await trips.plan(q)) : sendJson(res, 400, { error: 'bad trip' });
     }
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
     file = path.normalize(file).replace(/^(\.\.[/\\])+/, '');

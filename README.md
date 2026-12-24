@@ -16,8 +16,22 @@ https://septa.lenny.zone.
 - The steps run door to door: to PATCO they continue to the Haddonfield arrival plus a 6-minute walk; from PATCO they start with the train leaving Haddonfield and end with the walk home from the stop (7 min from Broad & Spring Garden; 2 min from 16th and 7 min from 20th are estimates). "Best from PATCO" picks the line that gets you to the door first.
 - **From Center City**: 2 north at 16th & Locust, B north from Walnut-Locust (local and express), 33 at Market & 8th, PATCO east; others are the L both ways and westbound trolleys at 15th St/City Hall.
 - **From Haddonfield**: PATCO westbound.
-- - The big number is minutes until the next departure at the stop she uses. Tap a row to see
+- The big number is minutes until the next departure at the stop she uses. Tap a row to see
   times at three stops before and after it for the next three trips.
+
+## Go
+
+The green **Go** button plans a door-to-door trip between the four areas (Home, School, Center City,
+Haddonfield). The phone's location picks the start if it is inside one of them (`places` in `config.js`);
+otherwise it asks. The location itself never leaves the phone: it only sends walking minutes to each stop.
+
+- The ways to make each trip are listed by hand in `tripOptions` in `config.js`; `trips.js` finds the
+  departures. There is no general routing.
+- A trip keeps its vehicles after they leave. Times keep updating; a later ride changes only if its
+  connection breaks (late or canceled), if a sooner one opens up before the transfer, or if
+  "Missed it" / "I made the …" is tapped.
+- It is saved on the phone (`localStorage`) for 2 hours, or 30 minutes past arrival if that is later. It can be
+  minimized to a bar or ended with ✕. `sw.js` keeps a copy of the page so it reopens without signal.
 
 ## Data
 
@@ -39,6 +53,7 @@ PATCO publishes no realtime data, so its times come from its GTFS schedule
 ## Run
 
     node server.js        # http://localhost:8080
+    npm test
 
 ## Deploy
 

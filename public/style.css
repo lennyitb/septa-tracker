@@ -173,3 +173,78 @@ footer {
 .xfer .icon { width: 15px; height: 15px; fill: currentColor; }
 .xfer-sub { font-size: 12px; line-height: 20px; color: var(--muted); }
 .xfer-line.tall { min-height: 40px; }
+
+/* ---- Go: the button, the pickers and the pinned trip ---- */
+:root { --go: #15803d; --go-bg: #e8f5ec; --go-text: #15803d; }
+@media (prefers-color-scheme: dark) { :root { --go-bg: #14271b; --go-text: #6fd694; } }
+body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+#trip button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+#trip button:focus-visible { outline: 3px solid #0091EA; outline-offset: 2px; }
+.go-button, .go-bar {
+  position: fixed; z-index: 3; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+  max-width: 616px; margin: 0 auto; min-height: 60px; border-radius: 18px;
+  background: var(--go); box-shadow: 0 4px 16px rgba(0,0,0,.28);
+}
+#trip .go-button { background: var(--go); color: #fff; font-size: 24px; font-weight: 800; }
+.go-bar { display: flex; align-items: stretch; color: #fff; }
+#trip .go-bar-main { flex: 1; min-width: 0; text-align: left; padding: 9px 0 9px 16px; }
+.go-bar-main b, .go-bar-main span { display: block; }
+.go-bar-main b { font-size: 16px; line-height: 1.25; }
+.go-bar-main span { font-size: 13px; }
+#trip .go-x { flex: none; width: 44px; min-height: 44px; font-size: 18px; }
+#trip .go-bar .go-x { width: 52px; }
+.go-scrim { position: fixed; inset: 0; z-index: 3; background: rgba(0,0,0,.45); touch-action: none; }
+.go-sheet {
+  position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto;
+  max-height: calc(100dvh - 40px - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--card); border-radius: 20px 20px 0 0; padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+  animation: go-up .2s ease-out;
+}
+.still .go-sheet { animation: none; }
+@keyframes go-up { from { transform: translateY(30%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .go-sheet { animation: none; } }
+.go-head { display: flex; align-items: flex-start; }
+.go-head > :first-child { flex: 1; }
+.go-head h3 { font-size: 22px; margin: 0; }
+.go-head .go-x { margin-top: -6px; color: var(--muted); }
+.go-head .go-x:last-child { margin-right: -8px; }
+.go-arrive { color: var(--muted); }
+.go-arrive b { color: var(--text); }
+.go-now { background: var(--go); color: #fff; font-size: 18px; font-weight: 700; line-height: 1.3; border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
+.go-note { background: var(--detour-bg); color: var(--text); font-weight: 600; font-size: 14px; border-radius: 10px; padding: 8px 12px; margin: 10px 0; }
+.go-status { color: var(--muted); margin: 2px 0 0; font-size: 15px; }
+.go-error { color: var(--alert); font-weight: 600; font-size: 15px; margin: 12px 0 0; }
+.go-label { font-size: 13px; font-weight: 700; color: var(--muted); margin: 16px 0 6px; }
+.go-from { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#trip .go-from button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); font-size: 15px; font-weight: 600; }
+#trip .go-from button[aria-pressed=true] { background: var(--go-bg); border-color: var(--go-text); color: var(--go-text); }
+.go-to { display: grid; gap: 8px; }
+#trip .go-to button { display: flex; justify-content: space-between; gap: 12px; min-height: 58px; align-items: center; padding: 0 16px; border-radius: 14px; background: var(--go); color: #fff; text-align: left; }
+#trip .go-to button:disabled { background: var(--line); color: var(--muted); cursor: default; }
+.go-to b { font-size: 19px; }
+.go-to span { font-size: 13px; }
+
+.go-steps.xfer { background: var(--go-bg); margin-bottom: 0; }
+.go-steps .xfer-title { color: var(--go-text); }
+.go-steps li { font-size: 15px; padding: 5px 0; }
+.go-steps .xfer-times { top: 5px; }
+.go-steps .xfer-line { padding-right: 84px !important; }
+.go-steps .xfer-line.two { padding-right: 148px !important; }
+.go-steps .xfer-line.two .xfer-times > div, .go-steps .xfer-heads span { width: 68px; }
+.go-steps .xfer-line.tall { min-height: 52px; }
+.go-steps .xfer-line:not(.two) .xfer-times > div { width: 80px; }
+.go-steps li.done, .go-steps li.done b { color: var(--muted); font-weight: 400; }
+.go-steps li.current { font-weight: 700; }
+.go-steps li.current::marker { color: var(--go-text); }
+.go-steps .xfer-sub { font-weight: 400; line-height: 17px; }
+.go-fix { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+#trip .go-fix button { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--go-text); color: var(--go-text); background: var(--card); font-size: 14px; font-weight: 600; }
+#trip .go-way { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 0; border-top: 1px solid var(--line); text-align: left; }
+.go-chips { display: flex; gap: 4px; flex: none; }
+.go-way-what { flex: 1; min-width: 0; font-size: 14px; line-height: 1.25; }
+.go-way-what i { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+.go-way-what .icon { width: 12px; height: 12px; fill: currentColor; }
+.go-way-end { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.go-way-end small { font-weight: 400; color: var(--muted); }
+.go-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 12px; }
+#trip .go-foot button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--text); font-size: 15px; font-weight: 600; }
