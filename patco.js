@@ -122,4 +122,10 @@ function timeAt(dep, stopId) {
   return s == null ? null : dep.base + s * 1000;
 }
 
-module.exports = { departuresAt, timeAt, ensure };
+// Station name from the GTFS, shortened to how riders say it.
+function stopName(stopId) {
+  const n = feed?.names?.[stopId];
+  return n ? n.replace(/\s+Station$/i, '').replace(/\s*\/\s*/g, '-').replace(/ and /g, ' & ') : null;
+}
+
+module.exports = { departuresAt, timeAt, ensure, stopName };

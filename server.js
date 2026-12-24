@@ -424,7 +424,8 @@ async function planPatco() {
       options.push({
         service: o.service, route: d.route, routeLabel: svc.routeLabel || d.route, color: svc.color,
         serviceName: d.service || null, leave: d.t, live: d.live, approx: !!d.approx,
-        transferName: o.transferName, arrive, patco: train.t,
+        transferName: o.transferName, arrive, patco: train.t, walkMin: o.walkMin, walk: o.walk,
+        station: patco.stopName(o.patcoStop),
         compare: patco.timeAt(train, patcoPlan.compareStop) ?? train.t,
       });
     }
@@ -456,7 +457,10 @@ async function planFromPatco() {
     for (const d of deps) {
       const home = await timeAtStop(svc, d, o.homeStop, rt);
       if (!home) continue;
-      options.push({ service: o.service, route: d.route, leave: d.t, home, homeName: o.homeName });
+      options.push({
+        service: o.service, route: d.route, serviceName: d.service || null, leave: d.t, home, homeName: o.homeName,
+        off, station: patco.stopName(o.patcoStop), walkMin: o.walkMin, walk: o.walk, boardName: svc.stopName, approx: !!d.approx,
+      });
       break;
     }
   }
@@ -498,11 +502,39 @@ async function board() {
       groups: sec.groups.map((g) => ({
         title: g.title,
         services: g.services.filter(shown).map((id) => ({
-          badge: plan?.best?.service === id ? { text: 'Best for PATCO', detail: `${clockText(plan.best.patco)} train` }
-            : fromPlan?.best?.service === id ? { text: 'Best from PATCO', detail: `home ${clockText(fromPlan.best.home)}` } : null, ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
+          ...patcoBadge(id, plan, fromPlan), ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
       })),
     })),
   };
+}
+
+// The PATCO transfer badge for a row, plus the details its expanded view shows.
+// Transfer time is from stepping off one vehicle to the other one leaving.
+function patcoBadge(id, plan, fromPlan) {
+  const minsBetween = (a, b) => Math.max(0, Math.round((b - a) / 60_000));
+  const b = plan?.best;
+  if (b?.service === id) {
+    const gap = minsBetween(b.arrive, b.patco);
+    return {
+      badge: { text: 'Best for PATCO', detail: `${clockText(b.patco)} train · ${gap} min transfer` },
+      transfer: {
+        dir: 'to', leave: b.leave, getOff: b.transferName, arrive: b.arrive, approx: b.approx,
+        walkMin: b.walkMin, walk: b.walk, station: b.station, train: b.patco, gap, spare: gap - b.walkMin,
+      },
+    };
+  }
+  const f = fromPlan?.best;
+  if (f?.service === id) {
+    const gap = minsBetween(f.off, f.leave);
+    return {
+      badge: { text: 'Best from PATCO', detail: `${gap} min transfer · home ${clockText(f.home)}` },
+      transfer: {
+        dir: 'from', station: f.station, off: f.off, walkMin: f.walkMin, walk: f.walk, boardName: f.boardName,
+        leave: f.leave, approx: f.approx, home: f.home, homeName: f.homeName, gap, spare: gap - f.walkMin,
+      },
+    };
+  }
+  return { badge: null };
 }
 
 function anchorName(id, rr) {

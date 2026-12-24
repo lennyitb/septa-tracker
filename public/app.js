@@ -101,7 +101,41 @@ function noTrackingNote(svc) {
   return `${agency} has no live tracking for ${line}, so these are scheduled times.`;
 }
 
+// The PATCO connection for a badged row: where to get off, the walk, and
+// when the other vehicle leaves.
+function renderTransfer(svc) {
+  const x = svc.transfer;
+  if (!x) return null;
+  const step = (label, time, sub) => h('li', null,
+    h('div', { class: 'xfer-line' }, h('span', null, label), time && h('b', null, time)),
+    sub && h('div', { class: 'xfer-sub' }, sub));
+  const spare = x.spare > 0 ? `, ${x.spare} to spare after the walk` : x.spare === 0 ? ', no time to spare' : '';
+  const walk = step(`Walk to ${x.dir === 'to' ? x.station : x.boardName}`, `${x.walkMin} min`, x.walk);
+  const steps = x.dir === 'to'
+    ? [
+      step(`Get off at ${x.getOff}`, (x.approx ? '~' : '') + clock(x.arrive)),
+      walk,
+      step('Eastbound PATCO leaves', clock(x.train), `${x.gap} min to transfer${spare}`),
+    ]
+    : [
+      step(`Get off PATCO at ${x.station}`, clock(x.off)),
+      walk,
+      step(`The ${svc.routeLabel || svc.routes[0]} leaves`, (x.approx ? '~' : '') + clock(x.leave), `${x.gap} min to transfer${spare}`),
+      step(`Home at ${x.homeName}`, clock(x.home)),
+    ];
+  return h('div', { class: 'xfer' },
+    h('div', { class: 'xfer-title' }, x.dir === 'to' ? 'PATCO transfer' : 'From PATCO'),
+    h('ol', null, steps));
+}
+
 function renderDetail(svc) {
+  const body = renderDetailBody(svc);
+  const xfer = renderTransfer(svc);
+  if (xfer) body.insertBefore(xfer, body.firstChild);
+  return body;
+}
+
+function renderDetailBody(svc) {
   const det = open.get(svc.id);
   if (!det) return h('div', { class: 'detail' }, h('div', { class: 'loading' }, 'Loading nearby stops…'));
   if (det.error) return h('div', { class: 'detail' }, h('div', { class: 'loading' }, 'Could not load stop times.'));
