@@ -240,10 +240,14 @@ const sameTrip = (a, b) => a.option === b.option && sameLegs(a, b);
 function renderOption(o, best) {
   const first = o.legs[0], mine = o === pinned.trip, gone = first.leave <= now();
   return h('button', { class: 'go-way' + (mine ? ' mine' : ''), 'aria-current': mine ? 'true' : null, onclick: () => { if (!mine) swapTrip(o); } },
-    h('span', { class: 'go-way-leave' }, about(first, first.leave), !gone && h('small', null, inMins(first.leave))),
-    h('span', { class: 'go-way-what' }, h('span', { class: 'go-way-line' }, chips(o.legs), o === best && h('span', { class: 'go-best' }, 'Best way')),
-      h('small', null, first.board, first.walk.run && h('i', null, ' · ', icon('run'), 'if you run'))),
-    h('span', { class: 'go-way-end' }, clock(o.arrive), h('small', null, 'arrive')));
+    h('span', { class: 'go-way-line' },
+      h('span', { class: 'go-way-leave' }, about(first, first.leave)),
+      h('span', { class: 'go-way-what' }, chips(o.legs), o === best && h('span', { class: 'go-best' }, 'Best way'), first.walk.run && h('i', null, icon('run'), 'if you run')),
+      h('b', null, clock(o.arrive))),
+    h('span', { class: 'go-way-line sub' },
+      h('span', { class: 'go-way-leave' }, gone ? '' : inMins(first.leave)),
+      h('span', { class: 'go-way-what' }, first.board),
+      h('span', null, `arrive • ${Math.round((o.arrive - first.leave) / 60_000)}m duration`)));
 }
 
 // Before leaving: everything in the next hour, this trip included, in the
