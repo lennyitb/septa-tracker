@@ -123,7 +123,8 @@ function icon(name) {
 
 // The PATCO connection for a badged row: where to get off, the walk and wait,
 // and when the other vehicle leaves. When an earlier connection is only
-// possible by running, a second, italic column shows that timeline.
+// possible by running, a second, italic column shows that timeline from where
+// it differs.
 function renderTransfer(svc) {
   const x = svc.transfer;
   if (!x) return null;
@@ -131,7 +132,7 @@ function renderTransfer(svc) {
   const col = (times, cls) => h('div', { class: cls }, [].concat(times).map((t) => h('b', null, t)));
   const step = (label, times, altTimes, sub) => h('li', { class: 'xfer-line' + (alt ? ' two' : '') + ([].concat(times).length > 1 ? ' tall' : '') },
     h('div', null, label, sub && h('div', { class: 'xfer-sub' }, sub)),
-    h('div', { class: 'xfer-times' }, col(times, 'plan'), alt && col(altTimes, 'alt')));
+    h('div', { class: 'xfer-times' }, col(times, 'plan'), alt && (altTimes && altTimes !== times ? col(altTimes, 'alt') : h('div', { class: 'alt' }))));
   const tilde = x.approx ? '~' : '';
   const spare = (n) => `${Math.max(0, n)} min`;
   // Walk and wait share one cell on the right, one per line.

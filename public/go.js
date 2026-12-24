@@ -173,13 +173,13 @@ function stepsOf(trip, to) {
     const there = !before || now() >= before.arrive; // on foot (or about to be) for this one
     const spare = there ? Math.max(0, slack(l, walkMin)) : Math.max(0, Math.round((l.leave - before.arrive) / 60_000) - walkMin);
     out.push({
-      until: l.leave, label: goTo(l), sub: before ? w.note : l.usualBoard && `Detour stop, usually ${l.usualBoard}`,
+      of: i, until: l.leave, label: goTo(l), sub: before ? w.note : l.usualBoard && `Detour stop, usually ${l.usualBoard}`,
       times: [[icon(w.run ? 'run' : 'walk'), `${walkMin} min`], ...(now() < l.leave ? [[icon('wait'), `${spare} min`]] : [])],
       now: goTo(l),
       when: spare > 0 && walkMin > 0 ? `${spare} min wait less walking time · leaves ${about(l, l.leave)}` : `Leaves ${inMins(l.leave)}${w.run ? ', if you run' : ''}`,
     });
-    out.push({ leg: i, until: l.leave, label: [legBadge(l), ' leaves'], sub: [`${l.label} to ${l.dest || l.towards}`, l.live && ' · live'], live: l.live, times: about(l, l.leave) });
-    out.push({ until: l.arrive, label: `Get off at ${l.off}`, sub: l.usualOff && `Detour stop, usually ${l.usualOff}`, times: about(l, l.arrive), now: [legBadge(l), ` Get off at ${l.off}`], when: `${about(l, l.arrive)}${mins(l.arrive) < 60 ? `, ${inMins(l.arrive)}` : ''}` });
+    out.push({ of: i, leg: i, until: l.leave, label: [legBadge(l), ' leaves'], sub: [`${l.label} to ${l.dest || l.towards}`, l.live && ' · live'], live: l.live, times: about(l, l.leave) });
+    out.push({ of: i, until: l.arrive, label: `Get off at ${l.off}`, sub: l.usualOff && `Detour stop, usually ${l.usualOff}`, times: about(l, l.arrive), now: [legBadge(l), ` Get off at ${l.off}`], when: `${about(l, l.arrive)}${mins(l.arrive) < 60 ? `, ${inMins(l.arrive)}` : ''}` });
   });
   if (trip.end.min) {
     const where = to === 'home' ? 'Go home' : `Go to ${placeName[to]}`;
@@ -220,12 +220,16 @@ function renderSteps(p) {
       // From just before it's due until a few minutes after it left.
       const canMiss = l && now() > l.leave - 2 * 60_000 && now() < Math.min(l.arrive, l.leave + 10 * 60_000);
       const canMake = l && s.leg === j && now() > trip.legs[j - 1].arrive - 60_000 && now() < l.leave;
-      return h('li', { class: 'xfer-line' + (altSteps ? ' two' : '') + (Array.isArray(s.times) ? ' tall' : '') + (current < 0 || i < current ? ' done' : i === current ? ' current' : ''), 'aria-current': i === current ? 'step' : null },
+      // The second column starts where the two part ways, and names the train
+      // when it's a different one (a B1 instead of the B2).
+      let altTimes = altSteps && (s.of == null || s.of >= j) ? altSteps[i]?.times : null;
+      if (altTimes && l && trip.alt.legs[s.leg].route !== l.route) altTimes = [altTimes, legBadge(trip.alt.legs[s.leg])];
+      return h('li', { class: 'xfer-line' + (altSteps ? ' two' : '') + (Array.isArray(s.times) || Array.isArray(altTimes) ? ' tall' : '') + (current < 0 || i < current ? ' done' : i === current ? ' current' : ''), 'aria-current': i === current ? 'step' : null },
         h('div', null, s.label, s.sub && h('div', { class: 'xfer-sub' }, s.live && h('span', { class: 'live-dot' }), s.sub),
           (canMiss || canMake) && h('div', { class: 'go-fix' },
             canMake && h('button', { onclick: madeAlt }, `I made the ${clock(trip.alt.legs[j].leave)}`),
             canMiss && h('button', { onclick: () => followTrip(s.leg) }, 'Missed it, find the next'))),
-        h('div', { class: 'xfer-times' }, col(s.times, 'plan'), altSteps && altSteps[i] && col(altSteps[i].times, 'alt')));
+        h('div', { class: 'xfer-times' }, col(s.times, 'plan'), altSteps && (altTimes ? col(altTimes, 'alt') : h('div', { class: 'alt' }))));
     })));
 }
 
