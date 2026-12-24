@@ -1,0 +1,100 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createTrips } = require('../trips');
+const config = require('../config');
+
+const MIN = 60_000;
+const NOW = Date.now();
+const at = (m) => NOW + m * MIN;
+
+// home > Haddonfield by the 2: bus at +5, off at +15, 4 min walk (2 running),
+// PATCO from 15-16th at +18, +25 and +40, 19 minutes to Haddonfield.
+function setup({ rt = null, buses = [['bus1', 5], ['bus2', 20]], trains = [18, 25, 40] } = {}) {
+  const live = rt && { trips: new Map(Object.entries(rt).map(([id, x]) => [id, { canceled: !!x.canceled, stops: new Map(Object.entries(x.stops || {}).map(([k, m]) => [k, at(m)])) }])) };
+  const busOff = Object.fromEntries(buses.map(([id, m]) => [id, at(m + 10)]));
+  return createTrips({
+    services: config.services, firstWalk: config.firstWalk, detourExtraMs: 2 * MIN,
+    tripOptions: { ...config.tripOptions, 'home>haddonfield': config.tripOptions['home>haddonfield'].filter((o) => o.id === '2') },
+    runMin: (m) => Math.min(m, Math.max(2, Math.ceil(m / 2))),
+    routeStopId: (svc, route, sid) => sid, detouredStops: () => [],
+    departures: async () => buses.map(([trip, m]) => ({ trip, route: '2', t: at(m), live: false })).sort((a, b) => a.t - b.t),
+    timeAtStop: async (svc, dep) => busOff[dep.trip],
+    reroutes: async () => ({}), bClosedNow: async () => false, localMidnight: () => 0,
+    realtime: async () => live,
+    patco: {
+      departuresAt: async () => trains.map((m) => ({ trip: `20260101:T ${m}`, route: 'PATCO', t: at(m) })),
+      timeAt: (dep) => dep.t + 19 * MIN, stopName: (id) => `PATCO ${id}`,
+    },
+  });
+}
+const follow = (trips, trip, more = {}) => trips.follow(trips.parseQuery(new URLSearchParams({
+  from: 'home', to: 'haddonfield', option: trip.option, ...more,
+  legs: JSON.stringify(trip.legs.map((l) => ({ trip: l.trip, route: l.route, leave: l.leave, arrive: l.arrive, walk: l.walk.min }))),
+})));
+const planned = async (trips) => (await trips.plan({ key: 'home>haddonfield', walks: {} })).options[0];
+
+test('plans door to door and offers the train you can run for', async () => {
+  const trip = await planned(setup());
+  assert.deepEqual(trip.legs.map((l) => l.trip), ['bus1', '20260101:T 25']);
+  assert.equal(trip.arrive, at(25 + 19 + 6));
+  assert.equal(trip.alt.legs[1].trip, '20260101:T 18');
+});
+
+test('lists the next hour in order, keeping the last bus that makes each train', async () => {
+  // a and b both make the +40 train; e leaves after the hour is up.
+  const { options } = await setup({ buses: [['a', 20], ['b', 24], ['c', 5], ['d', 50], ['e', 70]], trains: [25, 40, 90, 120] }).plan({ key: 'home>haddonfield', walks: {} });
+  assert.deepEqual(options.map((o) => o.legs[0].trip), ['c', 'b', 'd']);
+});
+
+test('keeps the same vehicles after they have left every feed', async () => {
+  const trip = await planned(setup());
+  const later = { ...trip, legs: trip.legs.map((l) => ({ ...l, leave: l.leave - 30 * MIN, arrive: l.arrive - 30 * MIN })) };
+  const r = await follow(setup({ buses: [], trains: [] }), later);
+  assert.deepEqual(r.trip.legs.map((l) => [l.trip, l.leave]), later.legs.map((l) => [l.trip, l.leave]));
+  assert.equal(r.notes.length, 0);
+});
+
+test('moves a connection the late bus would miss', async () => {
+  const trip = await planned(setup());
+  const r = await follow(setup({ rt: { bus1: { stops: { 33: 14, 15400: 24 } } } }), trip);
+  assert.equal(r.trip.legs[0].leave, at(14));
+  assert.equal(r.trip.legs[1].trip, '20260101:T 40');
+  assert.equal(r.notes[0].why, 'late');
+});
+
+test('takes a sooner connection when the bus makes up time', async () => {
+  const trip = await planned(setup());
+  const r = await follow(setup({ rt: { bus1: { stops: { 33: 3, 15400: 13 } } } }), trip);
+  assert.equal(r.trip.legs[1].trip, '20260101:T 18');
+  assert.equal(r.notes[0].why, 'sooner');
+});
+
+test('replaces a canceled bus and what follows it', async () => {
+  const trip = await planned(setup());
+  const r = await follow(setup({ rt: { bus1: { canceled: true } } }), trip);
+  assert.deepEqual(r.trip.legs.map((l) => l.trip), ['bus2', '20260101:T 40']);
+  assert.equal(r.notes[0].why, 'canceled');
+});
+
+test('"missed it" moves that ride to the next one', async () => {
+  const trip = await planned(setup());
+  const r = await follow(setup(), trip, { miss: 1 });
+  assert.deepEqual(r.trip.legs.map((l) => l.trip), ['bus1', '20260101:T 40']);
+});
+
+test('rejects malformed trips', () => {
+  const t = setup();
+  const q = (o) => t.parseQuery(new URLSearchParams(o));
+  assert.equal(q({ from: 'home', to: 'home' }), null);
+  assert.equal(q({ from: '__proto__', to: 'x' }), null);
+  assert.equal(q({ from: 'home', to: 'haddonfield', option: '2', legs: '[null,null]' }), null);
+  assert.equal(q({ from: 'home', to: 'haddonfield', option: '2', legs: 'x' }), null);
+});
+
+test('every trip is wired to real services with a known walk and location', () => {
+  for (const [key, options] of Object.entries(config.tripOptions)) for (const o of options) {
+    for (const l of o.legs) assert.ok(config.services[l.service], `${key} ${o.id}`);
+    assert.ok(o.legs[0].service in config.firstWalk && o.legs[0].service in config.boardAt, `${key} ${o.id}`);
+    for (const l of o.legs.slice(1)) assert.ok(l.transfer, `${key} ${o.id}`);
+  }
+});

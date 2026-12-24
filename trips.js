@@ -1,0 +1,298 @@
+// Go: door-to-door trips between the areas in config.js.
+//
+// plan() finds the ways to make a trip right now. follow() takes the trip a
+// phone has pinned and brings it up to date: it keeps the same vehicles even
+// after they leave, and only re-plans a later leg when its connection can no
+// longer be made. The server keeps no state; the phone sends its trip along.
+
+const MIN = 60_000;
+const ASK = 20;          // scheduled departures to request per stop (the API's most)
+const WINDOW = 60 * MIN;  // list every departure this far ahead
+const MAX_OPTIONS = 40;
+const TOO_LATE = 60 * MIN; // past the window, options this much slower than the best aren't listed
+
+function createTrips(ctx) {
+  const { services, tripOptions, firstWalk, runMin, routeStopId, detouredStops, detourExtraMs, patco } = ctx;
+
+  // The stop a ride ends at, when some service on the page is anchored there:
+  // detours are worked out per anchor, so this finds the ones that move it.
+  const anchoredAt = (svc, stopId) => Object.keys(services).find((id) => services[id].anchor === stopId && services[id].routes.some((r) => svc.routes.includes(r)));
+
+  // Where a detour moves a service's anchor stop to, or null.
+  function moved(id, rr) {
+    if (!id || !rr[id]) return null;
+    const s = detouredStops(services[id], rr[id]).find((x) => x.id === services[id].anchor);
+    return s?.moved ? s.name : null;
+  }
+
+  // Everything a request needs once: live feed, detours, departures per ride.
+  async function session(walks = {}) {
+    const [rt, rr] = await Promise.all([ctx.realtime(), ctx.reroutes().catch(() => ({}))]);
+    const lists = new Map();
+    const deps = (leg) => {
+      const key = `${leg.service}@${leg.board || ''}`;
+      if (!lists.has(key)) {
+        const svc = services[leg.service];
+        const shift = moved(leg.service, rr) ? detourExtraMs : 0;
+        const list = svc.source === 'patco'
+          ? patco.departuresAt(leg.board || svc.anchor, svc.dir, ctx.localMidnight, 60)
+          : ctx.departures(svc, ASK, ASK);
+        lists.set(key, list.then((l) => l.map((d) => (shift ? { ...d, t: d.t + shift, approx: true } : d))).catch(() => []));
+      }
+      return lists.get(key);
+    };
+    return { now: Date.now(), rt, rr, deps, walks };
+  }
+
+  const walkBefore = (s, opt, i) => (i === 0
+    ? { min: s.walks[opt.legs[0].service] ?? firstWalk[opt.legs[0].service] ?? 0, note: null }
+    : opt.legs[i].transfer);
+
+  async function arrival(s, leg, dep) {
+    const svc = services[leg.service];
+    if (svc.source === 'patco') return patco.timeAt(dep, leg.off);
+    if (!routeStopId(svc, dep.route, leg.off)) return null;
+    const t = await ctx.timeAtStop(svc, dep, leg.off, s.rt, ASK);
+    return t && moved(anchoredAt(svc, leg.off), s.rr) ? t + detourExtraMs : t;
+  }
+
+  // The words for a ride, which don't depend on the time.
+  function describe(s, leg) {
+    const svc = services[leg.service];
+    const to = moved(leg.service, s.rr), offTo = moved(anchoredAt(svc, leg.off), s.rr);
+    const board = (leg.board && patco.stopName(leg.board)) || svc.stopName;
+    const off = leg.offName || patco.stopName(leg.off);
+    return {
+      service: leg.service, routeLabel: svc.routeLabel || svc.routes[0], color: svc.color, label: svc.label, towards: svc.towards,
+      board: to || board, usualBoard: to ? board : null, off: offTo || off, usualOff: offTo ? off : null,
+    };
+  }
+
+  const makeWalk = (w, from, leave) => {
+    const run = runMin(w.min);
+    return { min: w.min, runMin: run, note: w.note || null, run: leave < from + w.min * MIN };
+  };
+
+  async function rideOn(s, opt, i, dep, from) {
+    const arrive = await arrival(s, opt.legs[i], dep);
+    if (!arrive || arrive <= dep.t) return null;
+    return {
+      ...describe(s, opt.legs[i]), trip: dep.trip, route: dep.route, dest: dep.dest || null, live: !!dep.live, approx: !!dep.approx,
+      leave: dep.t, arrive, walk: makeWalk(walkBefore(s, opt, i), from, dep.t),
+    };
+  }
+
+  // Rides from leg i on, taking the first departure that can be made each time.
+  async function chain(s, opt, i, from, { run = false, ok = () => true } = {}) {
+    const out = [];
+    for (; i < opt.legs.length; i++) {
+      const w = walkBefore(s, opt, i);
+      const ready = from + (run ? runMin(w.min) : w.min) * MIN;
+      let leg = null;
+      const candidates = (await s.deps(opt.legs[i])).filter((d) => d.t >= ready && (out.length || ok(d)));
+      for (const d of candidates.slice(0, 3)) if ((leg = await rideOn(s, opt, i, d, from))) break;
+      if (!leg) return null;
+      out.push(leg);
+      from = leg.arrive;
+    }
+    return out;
+  }
+
+  const itinerary = (opt, legs) => ({
+    option: opt.id, legs, end: { min: opt.end.min }, arrive: legs[legs.length - 1].arrive + opt.end.min * MIN,
+  });
+
+  // The same trip with running allowed at the transfers after leg i, when
+  // that gets there sooner.
+  async function runAlt(s, opt, legs, i, arrive) {
+    if (i + 1 >= legs.length) return null;
+    const rest = await chain(s, opt, i + 1, legs[i].arrive, { run: true });
+    if (!rest) return null;
+    const alt = [...legs.slice(0, i + 1), ...rest];
+    const at = alt[alt.length - 1].arrive + opt.end.min * MIN;
+    return at <= arrive - MIN ? { legs: alt, arrive: at } : null;
+  }
+
+  const sooner = (a, b) => a.arrive - b.arrive || b.legs[0].leave - a.legs[0].leave;
+
+  // Every departure of an option in the next hour, or just its next one when
+  // there are none. Of several rides that make the same connection, only the
+  // last to leave is kept. Ones that can only be made by running are marked.
+  async function departuresOf(s, opt) {
+    const w = walkBefore(s, opt, 0);
+    const firsts = (await s.deps(opt.legs[0])).filter((d) => d.t >= s.now + runMin(w.min) * MIN);
+    const out = new Map();
+    for (const d of firsts) {
+      if (d.t > s.now + WINDOW && out.size) break;
+      const first = await rideOn(s, opt, 0, d, s.now);
+      const rest = first && await chain(s, opt, 1, first.arrive);
+      if (!rest) continue;
+      const x = itinerary(opt, [first, ...rest]);
+      const last = x.legs[x.legs.length - 1].trip;
+      if (!out.has(last) || out.get(last).legs[0].leave <= first.leave) out.set(last, x);
+    }
+    return [...out.values()];
+  }
+
+  // The best way first (soonest there without running), then the rest in the
+  // order they leave.
+  async function waysNow(s, key) {
+    const night = await ctx.bClosedNow();
+    const lists = await Promise.all(tripOptions[key].filter((o) => !o.night || night).map((o) => departuresOf(s, o)));
+    const all = lists.flat();
+    const best = all.slice().sort((a, b) => a.legs[0].walk.run - b.legs[0].walk.run || sooner(a, b))[0];
+    if (!best) return [];
+    const rest = all.filter((x) => x !== best && (x.legs[0].leave <= s.now + WINDOW || x.arrive <= best.arrive + TOO_LATE))
+      .sort((a, b) => a.legs[0].leave - b.legs[0].leave || a.arrive - b.arrive);
+    return [best, ...rest].slice(0, MAX_OPTIONS);
+  }
+
+  async function plan({ key, walks }) {
+    const s = await session(walks);
+    const options = await waysNow(s, key);
+    const [best] = options;
+    if (best) best.alt = await runAlt(s, tripOptions[key].find((o) => o.id === best.option), best.legs, 0, best.arrive);
+    return { now: s.now, options };
+  }
+
+  // Latest times for a pinned ride. Stops a vehicle has passed drop out of the
+  // live feed, so whatever the phone last knew stands.
+  function refreshRide(s, leg, known) {
+    const svc = services[leg.service];
+    const out = { ...describe(s, leg), ...known, approx: false };
+    const trip = svc.mode === 'subway' ? null : s.rt?.trips.get(known.trip);
+    if (moved(leg.service, s.rr)) out.approx = true;
+    if (!trip) return out;
+    if (trip.canceled) return { ...out, canceled: known.leave > s.now };
+    if (!trip.stops.size) return out;
+    out.live = true;
+    const at = trip.stops.get(svc.anchor), off = trip.stops.get(leg.off);
+    if (at) out.leave = at + (out.approx ? detourExtraMs : 0);
+    else out.leave = Math.min(known.leave, s.now); // already gone by
+    if (off) out.arrive = off + (moved(anchoredAt(svc, leg.off), s.rr) ? detourExtraMs : 0);
+    return out;
+  }
+
+  // Other ways to finish once the first ride has left: same vehicle, but
+  // getting off somewhere else (PATCO to the 2, the B or the 33).
+  async function otherWays(s, key, opt, legs) {
+    const out = [];
+    if (legs[0].arrive <= s.now) return out; // already off it
+    const night = await ctx.bClosedNow();
+    for (const o of tripOptions[key]) {
+      if (o === opt || (o.night && !night) || o.legs[0].service !== opt.legs[0].service) continue;
+      const dep = { trip: legs[0].trip, route: legs[0].route, live: legs[0].live, t: legs[0].leave, dest: legs[0].dest };
+      if (services[o.legs[0].service].source === 'patco') {
+        const d = dep.trip.split(':')[0];
+        dep.base = ctx.localMidnight(+d.slice(0, 4), +d.slice(4, 6), +d.slice(6, 8));
+      }
+      const first = await rideOn(s, o, 0, dep, s.now);
+      if (!first || first.arrive <= s.now) continue;
+      first.walk = legs[0].walk;
+      const rest = await chain(s, o, 1, first.arrive);
+      if (!rest) continue;
+      out.push(itinerary(o, [first, ...rest]));
+    }
+    return out.sort(sooner);
+  }
+
+  async function follow({ key, option, legs: known, walks, miss }) {
+    const s = await session(walks);
+    const opt = tripOptions[key].find((o) => o.id === option);
+    const legs = opt.legs.map((leg, i) => refreshRide(s, leg, known[i]));
+    const notes = [];
+    const said = (l) => (l.routeLabel === 'PATCO' ? 'PATCO train' : l.routeLabel);
+
+    // Swap leg i and everything after it for the next that can be made.
+    const replan = async (i, from, ok, why) => {
+      const rest = await chain(s, opt, i, from, { ok });
+      if (!rest) return false;
+      if (i === 0) rest[0].walk = known[0].walk;
+      legs.splice(i, legs.length, ...rest);
+      notes.push({ why, leg: i, route: said(rest[0]), leave: rest[0].leave });
+      return true;
+    };
+
+    const improve = async (i, from) => {
+      const rest = await chain(s, opt, i, from);
+      if (!rest || rest[0].trip === legs[i].trip || rest[rest.length - 1].arrive > legs[legs.length - 1].arrive - MIN) return;
+      legs.splice(i, legs.length, ...rest);
+      notes.push({ why: 'sooner', leg: i, route: said(rest[0]), leave: rest[0].leave });
+    };
+
+    for (let i = 0; i < legs.length; i++) {
+      const w = walkBefore(s, opt, i);
+      const from = i ? legs[i - 1].arrive : s.now - w.min * MIN; // at the stop already
+      const old = legs[i];
+      let ok = true;
+      if (miss === i) ok = await replan(i, Math.max(from, s.now - w.min * MIN), (d) => d.trip !== old.trip && d.t > old.leave, 'missed');
+      else if (old.canceled) ok = await replan(i, from, (d) => d.trip !== old.trip, 'canceled');
+      else if (i && old.leave > s.now && from + runMin(w.min) * MIN > old.leave) ok = await replan(i, from, undefined, 'late');
+      // Until she gets to the transfer, a sooner connection that opens up is
+      // taken. After that nothing moves unless she says so.
+      else if (i && miss == null && legs[i - 1].arrive > s.now) await improve(i, from);
+      if (!ok) legs[i].broken = true;
+      if (i) legs[i].walk = makeWalk(w, legs[i - 1].arrive, legs[i].leave);
+    }
+
+    const out = itinerary(opt, legs);
+    // The ride she is on or waiting for; running can still help after it.
+    let cur = legs.findIndex((l) => l.arrive > s.now);
+    if (cur < 0) cur = legs.length - 1;
+    // Between two rides the choice is about the next one, which starts at the last arrival.
+    if (cur > 0 && legs[cur].leave > s.now) cur -= 1;
+    out.alt = await runAlt(s, opt, legs, cur, out.arrive);
+    const others = legs[0].leave > s.now ? (await waysNow(s, key)).filter((x) => x.legs.some((l, i) => l.trip !== legs[i].trip) || x.option !== out.option)
+      : await otherWays(s, key, opt, legs);
+    return { now: s.now, trip: out, notes, options: others };
+  }
+
+  // ---- request parsing: everything from the phone is checked here
+
+  const num = (x, lo, hi) => (Number.isFinite(x) && x >= lo && x <= hi ? x : null);
+
+  function parseWalks(str) {
+    const out = {};
+    for (const part of (str || '').split(',')) {
+      const [id, m] = part.split(':');
+      const n = m ? num(+m, 0, 90) : null;
+      if (Object.hasOwn(firstWalk, id) && n != null) out[id] = Math.round(n);
+    }
+    return out;
+  }
+
+  // ?from=home&to=temple&walks=school-2-nb:3 plans; adding option= and
+  // legs=[{trip, route, leave, arrive, ...}] follows a pinned trip.
+  function parseQuery(params) {
+    const key = `${params.get('from')}>${params.get('to')}`;
+    if (!Object.hasOwn(tripOptions, key)) return null;
+    const q = { key, walks: parseWalks(params.get('walks')) };
+    if (!params.has('legs')) return q;
+    const opt = tripOptions[key].find((o) => o.id === params.get('option'));
+    let raw;
+    try { raw = JSON.parse(params.get('legs')); } catch { return null; }
+    if (!opt || !Array.isArray(raw) || raw.length !== opt.legs.length) return null;
+    const day = 24 * 60 * MIN, now = Date.now();
+    const legs = raw.map((l, i) => {
+      const svc = services[opt.legs[i].service];
+      const leave = num(l?.leave, now - day, now + day), arrive = num(l?.arrive, now - day, now + day);
+      if (leave == null || arrive == null || !svc.routes.includes(l.route) || typeof l.trip !== 'string' || l.trip.length > 80) return null;
+      const walk = num(l.walk, 0, 90) ?? firstWalk[opt.legs[0].service] ?? 0;
+      return {
+        trip: l.trip, route: l.route, leave, arrive, live: !!l.live, dest: typeof l.dest === 'string' ? l.dest.slice(0, 80) : null,
+        walk: { min: walk, runMin: runMin(walk), note: null, run: !!l.run },
+      };
+    });
+    if (legs.includes(null)) return null;
+    if (services[opt.legs[0].service].source === 'patco' && !/^\d{8}:/.test(legs[0].trip)) return null;
+    const miss = params.has('miss') ? num(+params.get('miss'), 0, legs.length - 1) : null;
+    return { ...q, follow: true, option: opt.id, legs, miss };
+  }
+
+  // The services each trip can start with, so the phone can time the walks.
+  const firstServices = () => Object.fromEntries(Object.entries(tripOptions).map(([k, os]) => [k, [...new Set(os.map((o) => o.legs[0].service))]]));
+
+  return { plan, follow, parseQuery, firstServices };
+}
+
+module.exports = { createTrips };

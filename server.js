@@ -12,8 +12,9 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan, fromPatcoPlan } = require('./config');
+const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan, fromPatcoPlan, places, boardAt, firstWalk, tripOptions } = require('./config');
 const patco = require('./patco');
+const { createTrips } = require('./trips');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
@@ -355,12 +356,13 @@ async function alerts() {
 const localMidnight = (y, m, d) => localToEpoch(y, m, d, 0, 0);
 const clockText = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M/, (_, a) => a.toLowerCase());
 
-async function departures(svc, limit = 4) {
+// `ask` is how many scheduled trips to request per route.
+async function departures(svc, limit = 4, ask = 8) {
   if (svc.source === 'patco') return patco.departuresAt(svc.anchor, svc.dir, localMidnight, limit);
   const now = Date.now();
   const [rt, ...scheds] = await Promise.all([
     svc.mode === 'subway' ? null : getRealtime().catch(() => null),
-    ...svc.routes.map((r) => getSchedule(svc.anchor, r).catch(() => [])),
+    ...svc.routes.map((r) => getSchedule(svc.anchor, r, ask).catch(() => [])),
   ]);
   const out = [];
   if (rt) {
@@ -397,13 +399,16 @@ async function departures(svc, limit = 4) {
 // Center City transfer stop, plus the walk, and which PATCO train that makes.
 // The best is the one that makes the earliest train, leaving as late as
 // possible; the other mode's best is shown beside it.
-async function timeAtStop(svc, dep, stopId, rt) {
+async function timeAtStop(svc, dep, stopId, rt, ask = 12) {
   if (dep.live) return rt?.trips.get(dep.trip)?.stops.get(stopId) ?? null;
   const sid = routeStopId(svc, dep.route, stopId);
   if (!sid) return null;
-  const list = await getSchedule(sid, dep.route, 12).catch(() => []);
+  const list = await getSchedule(sid, dep.route, ask).catch(() => []);
   return list.find((x) => x.trip === dep.trip)?.t ?? null;
 }
+
+// Hurrying (running the block, taking stairs fast) roughly halves a walk.
+const runMin = (walkMin) => Math.min(walkMin, Math.max(2, Math.ceil(walkMin / 2)));
 
 async function planPatco() {
   const now = Date.now();
@@ -421,10 +426,15 @@ async function planPatco() {
       const ready = arrive + o.walkMin * 60_000;
       const train = trains.find((t) => t.t >= ready);
       if (!train) continue;
+      const run = runMin(o.walkMin);
+      const runTrain = trains.filter((t) => t.t >= arrive + run * 60_000 && t.t < ready).pop();
       options.push({
         service: o.service, route: d.route, routeLabel: svc.routeLabel || d.route, color: svc.color,
         serviceName: d.service || null, leave: d.t, live: d.live, approx: !!d.approx,
-        transferName: o.transferName, arrive, patco: train.t,
+        transferName: o.transferName, arrive, patco: train.t, walkMin: o.walkMin, walk: o.walk,
+        station: patco.stopName(o.patcoStop),
+        hf: patco.timeAt(train, patcoPlan.destStop),
+        alt: runTrain ? { runMin: run, patco: runTrain.t, hf: patco.timeAt(runTrain, patcoPlan.destStop) } : null,
         compare: patco.timeAt(train, patcoPlan.compareStop) ?? train.t,
       });
     }
@@ -437,14 +447,14 @@ async function planPatco() {
   return { best, others };
 }
 
-// Off the next westbound PATCO at 15-16th & Locust: which of the 2 or the B
-// gets home to Spring Garden first.
+// Off the next westbound PATCO from Haddonfield: which of the 2, the B or the
+// 33 gets home first, counting the walk from the stop to the door.
 async function planFromPatco() {
   const now = Date.now();
   const rt = await getRealtime().catch(() => null);
-  // The next westbound train to reach 8th & Market (it then goes on to
-  // 15-16th & Locust); each option gets off at its own station.
-  const [train] = await patco.departuresAt(fromPatcoPlan.compareStop, fromPatcoPlan.dir, localMidnight, 1);
+  // The next westbound train from Haddonfield; each option gets off at its
+  // own Center City station.
+  const [train] = await patco.departuresAt(fromPatcoPlan.originStop, fromPatcoPlan.dir, localMidnight, 1);
   if (!train) return null;
   const options = [];
   for (const o of fromPatcoPlan.options) {
@@ -452,15 +462,28 @@ async function planFromPatco() {
     const off = patco.timeAt(train, o.patcoStop);
     if (!off) continue;
     const ready = off + o.walkMin * 60_000;
-    const deps = (await departures(svc, 6)).filter((d) => d.t >= ready);
+    const run = runMin(o.walkMin);
+    const all = await departures(svc, 6);
+    // A departure you only make by running from the train.
+    let alt = null;
+    const runDep = all.filter((d) => d.t >= off + run * 60_000 && d.t < ready).pop();
+    if (runDep) {
+      const home = await timeAtStop(svc, runDep, o.homeStop, rt);
+      if (home) alt = { runMin: run, leave: runDep.t, home, door: home + o.homeWalkMin * 60_000 };
+    }
+    const deps = all.filter((d) => d.t >= ready);
     for (const d of deps) {
       const home = await timeAtStop(svc, d, o.homeStop, rt);
       if (!home) continue;
-      options.push({ service: o.service, route: d.route, leave: d.t, home, homeName: o.homeName });
+      options.push({
+        service: o.service, route: d.route, serviceName: d.service || null, leave: d.t, home, homeName: o.homeName,
+        homeWalkMin: o.homeWalkMin, door: home + o.homeWalkMin * 60_000, board: train.t,
+        off, station: patco.stopName(o.patcoStop), walkMin: o.walkMin, walk: o.walk, boardName: svc.stopName, approx: !!d.approx, alt,
+      });
       break;
     }
   }
-  const best = options.sort((a, b) => a.home - b.home)[0] || null;
+  const best = options.sort((a, b) => a.door - b.door)[0] || null;
   return { train: train.t, best, options };
 }
 
@@ -498,11 +521,46 @@ async function board() {
       groups: sec.groups.map((g) => ({
         title: g.title,
         services: g.services.filter(shown).map((id) => ({
-          badge: plan?.best?.service === id ? { text: 'Best for PATCO', detail: `${clockText(plan.best.patco)} train` }
-            : fromPlan?.best?.service === id ? { text: 'Best from PATCO', detail: `home ${clockText(fromPlan.best.home)}` } : null, ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
+          ...patcoBadge(id, plan, fromPlan), ...publicService(id, shiftForDetour(id, deps[id], rr[id])), impact: rr[id] ? `Detour stop (usually ${services[id].stopName})` : (impacts[id] || null), ...(rr[id] ? { stopName: anchorName(id, rr[id]), usualStop: services[id].stopName } : {}) })),
       })),
     })),
   };
+}
+
+// The PATCO transfer badge for a row, plus the details its expanded view shows.
+// Transfer time is from stepping off one vehicle to the other one leaving.
+function patcoBadge(id, plan, fromPlan) {
+  const minsBetween = (a, b) => Math.max(0, Math.round((b - a) / 60_000));
+  const b = plan?.best;
+  if (b?.service === id) {
+    const gap = minsBetween(b.arrive, b.patco);
+    return {
+      badge: { text: 'Best for PATCO', detail: `${clockText(b.patco)} train · ${gap} min transfer`, tight: b.alt ? `run for ${clockText(b.alt.patco)}` : null },
+      transfer: {
+        dir: 'to', leave: b.leave, getOff: b.transferName, arrive: b.arrive, approx: b.approx,
+        walkMin: b.walkMin, walk: b.walk, station: b.station, train: b.patco, gap, spare: gap - b.walkMin,
+        hf: b.hf, destWalkMin: patcoPlan.destWalkMin, dest: b.hf && b.hf + patcoPlan.destWalkMin * 60_000,
+        alt: b.alt && {
+          runMin: b.alt.runMin, train: b.alt.patco, spare: minsBetween(b.arrive, b.alt.patco) - b.alt.runMin,
+          hf: b.alt.hf, dest: b.alt.hf && b.alt.hf + patcoPlan.destWalkMin * 60_000,
+        },
+      },
+    };
+  }
+  const f = fromPlan?.best;
+  if (f?.service === id) {
+    const gap = minsBetween(f.off, f.leave);
+    return {
+      badge: { text: 'Best from PATCO', detail: `${gap} min transfer · home ${clockText(f.door)}`, tight: f.alt ? `run for ${clockText(f.alt.leave)}` : null },
+      transfer: {
+        dir: 'from', station: f.station, off: f.off, walkMin: f.walkMin, walk: f.walk, boardName: f.boardName,
+        leave: f.leave, approx: f.approx, home: f.home, homeName: f.homeName, gap, spare: gap - f.walkMin,
+        board: f.board, homeWalkMin: f.homeWalkMin, door: f.door,
+        alt: f.alt && { runMin: f.alt.runMin, leave: f.alt.leave, home: f.alt.home, door: f.alt.door, spare: minsBetween(f.off, f.alt.leave) - f.alt.runMin },
+      },
+    };
+  }
+  return { badge: null };
 }
 
 function anchorName(id, rr) {
@@ -577,6 +635,21 @@ async function detail(id) {
   };
 }
 
+// ---- Go: door-to-door trips (trips.js)
+
+// No B1 train due soon in either direction at Spring Garden.
+async function bClosedNow() {
+  const lists = await Promise.all(['school-bsl-nb', 'school-bsl-sb'].map((id) => departures(services[id]).catch(() => [])));
+  const by = Date.now() + B_CLOSED_GAP_MS;
+  return !lists.flat().some((d) => d.route === 'B1' && d.t < by);
+}
+
+const trips = createTrips({
+  services, tripOptions, firstWalk, runMin, routeStopId, detouredStops, detourExtraMs: DETOUR_EXTRA_MS,
+  departures, timeAtStop, reroutes, bClosedNow, patco, localMidnight,
+  realtime: () => getRealtime().catch(() => null),
+});
+
 // ---------------------------------------------------------------- http
 
 const PUBLIC = path.join(__dirname, 'public');
@@ -595,6 +668,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/detail') {
       const d = await detail(url.searchParams.get('id'));
       return d ? sendJson(res, 200, d) : sendJson(res, 404, { error: 'unknown service' });
+    }
+    if (url.pathname === '/api/places') return sendJson(res, 200, { places, boardAt, ways: trips.firstServices() });
+    if (url.pathname === '/api/trip') {
+      const q = trips.parseQuery(url.searchParams);
+      return q ? sendJson(res, 200, q.follow ? await trips.follow(q) : await trips.plan(q)) : sendJson(res, 400, { error: 'bad trip' });
     }
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
     file = path.normalize(file).replace(/^(\.\.[/\\])+/, '');

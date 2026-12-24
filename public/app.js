@@ -89,6 +89,8 @@ function renderWhen(svc) {
   );
 }
 
+const routeBadge = (label, color) => h('span', { class: 'mini-badge', style: `background:${color}` }, label);
+
 function routeTag(svc, d) {
   // For combined services (4/16) say which route each trip is.
   return svc.routes.length > 1 ? d.route + ' ' : '';
@@ -101,7 +103,73 @@ function noTrackingNote(svc) {
   return `${agency} has no live tracking for ${line}, so these are scheduled times.`;
 }
 
+// Solid silhouette icons, drawn in the text color.
+const ICONS = {
+  walk: 'M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7',
+  run: 'M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9l1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.5l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2v-3.4l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z',
+  wait: 'M12 6a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM11 9h2v6h-2zM10 1.5h4v2h-4zM11 3.5h2v2.5h-2zM18.6 5.2l1.4-1.4 1.6 1.6-1.4 1.4z',
+};
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name]);
+  path.setAttribute('fill-rule', 'evenodd');
+  svg.append(path);
+  return svg;
+}
+
+// The PATCO connection for a badged row: where to get off, the walk and wait,
+// and when the other vehicle leaves. When an earlier connection is only
+// possible by running, a second, italic column shows that timeline from where
+// it differs.
+function renderTransfer(svc) {
+  const x = svc.transfer;
+  if (!x) return null;
+  const alt = x.alt;
+  const col = (times, cls) => h('div', { class: cls }, [].concat(times).map((t) => h('b', null, t)));
+  const step = (label, times, altTimes, sub) => h('li', { class: 'xfer-line' + (alt ? ' two' : '') + ([].concat(times).length > 1 ? ' tall' : '') },
+    h('div', null, label, sub && h('div', { class: 'xfer-sub' }, sub)),
+    h('div', { class: 'xfer-times' }, col(times, 'plan'), alt && (altTimes && altTimes !== times ? col(altTimes, 'alt') : h('div', { class: 'alt' }))));
+  const tilde = x.approx ? '~' : '';
+  const spare = (n) => `${Math.max(0, n)} min`;
+  // Walk and wait share one cell on the right, one per line.
+  const walk = step(x.dir === 'to' ? ['Go to ', routeBadge('PATCO', '#BC0035'), ' ', x.station] : ['Go to ', routeBadge(svc.routeLabel, svc.color), ' ', x.boardName],
+    [[icon('walk'), `${x.walkMin} min`], [icon('wait'), spare(x.spare)]],
+    alt && [[icon('run'), `${alt.runMin} min`], [icon('wait'), spare(alt.spare)]], x.walk);
+  const steps = x.dir === 'to'
+    ? [
+      step(`Get off at ${x.getOff}`, tilde + clock(x.arrive), alt && tilde + clock(x.arrive)),
+      walk,
+      step('Eastbound PATCO leaves', clock(x.train), alt && clock(alt.train)),
+      x.hf && step('Arrive at Haddonfield', clock(x.hf), alt && alt.hf && clock(alt.hf)),
+      x.hf && step('Go to destination', [[icon('walk'), `${x.destWalkMin} min`], clock(x.dest)],
+        alt && alt.dest && [[icon('walk'), `${x.destWalkMin} min`], clock(alt.dest)]),
+    ]
+    : [
+      step('Westbound PATCO leaves Haddonfield', clock(x.board), alt && clock(x.board)),
+      step(`Get off at ${x.station}`, clock(x.off), alt && clock(x.off)),
+      walk,
+      step(`The ${svc.routeLabel || svc.routes[0]} leaves`, tilde + clock(x.leave), alt && tilde + clock(alt.leave)),
+      step(`Go home from ${x.homeName}`, [[icon('walk'), `${x.homeWalkMin} min`], clock(x.door)],
+        alt && [[icon('walk'), `${x.homeWalkMin} min`], clock(alt.door)]),
+    ];
+  return h('div', { class: 'xfer' },
+    h('div', { class: 'xfer-title' }, h('span', null, x.dir === 'to' ? 'PATCO transfer' : 'From PATCO'),
+      alt && h('span', { class: 'xfer-heads' }, h('span', null, 'Plan'), h('span', { class: 'alt' }, 'If you run'))),
+    h('ol', null, steps));
+}
+
 function renderDetail(svc) {
+  const body = renderDetailBody(svc);
+  const xfer = renderTransfer(svc);
+  if (xfer) body.insertBefore(xfer, body.firstChild);
+  return body;
+}
+
+function renderDetailBody(svc) {
   const det = open.get(svc.id);
   if (!det) return h('div', { class: 'detail' }, h('div', { class: 'loading' }, 'Loading nearby stops…'));
   if (det.error) return h('div', { class: 'detail' }, h('div', { class: 'loading' }, 'Could not load stop times.'));
@@ -150,7 +218,8 @@ function renderService(svc) {
   const badge = h('div', { class: 'badge' + (svc.routeLabel.length >= 5 ? ' tiny' : svc.routeLabel.length >= 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
   return h('section', { class: 'svc' },
     h('button', { 'aria-expanded': String(isOpen), onclick: () => toggle(svc.id) },
-      svc.badge && h('div', { class: 'best-row' }, h('span', { class: 'best-badge' }, svc.badge.text, h('span', null, ` · ${svc.badge.detail}`))),
+      svc.badge && h('div', { class: 'best-row' }, h('span', { class: 'best-badge' }, svc.badge.text, h('span', null, ` · ${svc.badge.detail}`)),
+        svc.badge.tight && h('span', { class: 'tight-badge' }, icon('run'), svc.badge.tight)),
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
@@ -268,7 +337,7 @@ function setPull(dist, label) {
 }
 
 document.addEventListener('touchstart', (e) => {
-  if (refreshing || window.scrollY > 0 || e.touches.length !== 1) return;
+  if (refreshing || window.scrollY > 0 || e.touches.length !== 1 || e.target.closest('#trip')) return;
   pullStart = e.touches[0].clientY;
 }, { passive: true });
 
