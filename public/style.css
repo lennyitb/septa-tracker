@@ -162,3 +162,4 @@ footer {
 .xfer-line { display: flex; justify-content: space-between; gap: 8px; }
 .xfer-line b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .xfer-sub { font-size: 12px; color: var(--muted); }
+.xfer .xfer-wait { color: var(--muted); margin-top: 4px; }

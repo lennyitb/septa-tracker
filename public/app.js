@@ -106,21 +106,22 @@ function noTrackingNote(svc) {
 function renderTransfer(svc) {
   const x = svc.transfer;
   if (!x) return null;
-  const step = (label, time, sub) => h('li', null,
-    h('div', { class: 'xfer-line' }, h('span', null, label), time && h('b', null, time)),
-    sub && h('div', { class: 'xfer-sub' }, sub));
-  const spare = x.spare > 0 ? `, ${x.spare} to spare after the walk` : x.spare === 0 ? ', no time to spare' : '';
-  const walk = step(`Walk to ${x.dir === 'to' ? x.station : x.boardName}`, `${x.walkMin} min`, x.walk);
+  const step = (label, time, ...more) => h('li', null,
+    h('div', { class: 'xfer-line' }, h('span', null, label), time && h('b', null, time)), more);
+  // The wait sits under the walk, so it doesn't take a step number.
+  const walk = step(`Walk to ${x.dir === 'to' ? x.station : x.boardName}`, `🚶 ${x.walkMin} min`,
+    x.walk && h('div', { class: 'xfer-sub' }, x.walk),
+    h('div', { class: 'xfer-line xfer-wait' }, h('span', null, 'Wait'), h('b', null, `⏱️ ${Math.max(0, x.spare)} min`)));
   const steps = x.dir === 'to'
     ? [
       step(`Get off at ${x.getOff}`, (x.approx ? '~' : '') + clock(x.arrive)),
       walk,
-      step('Eastbound PATCO leaves', clock(x.train), `${x.gap} min to transfer${spare}`),
+      step('Eastbound PATCO leaves', clock(x.train)),
     ]
     : [
       step(`Get off PATCO at ${x.station}`, clock(x.off)),
       walk,
-      step(`The ${svc.routeLabel || svc.routes[0]} leaves`, (x.approx ? '~' : '') + clock(x.leave), `${x.gap} min to transfer${spare}`),
+      step(`The ${svc.routeLabel || svc.routes[0]} leaves`, (x.approx ? '~' : '') + clock(x.leave)),
       step(`Home at ${x.homeName}`, clock(x.home)),
     ];
   return h('div', { class: 'xfer' },
