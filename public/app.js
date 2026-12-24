@@ -103,15 +103,34 @@ function noTrackingNote(svc) {
 
 // The PATCO connection for a badged row: where to get off, the walk, and
 // when the other vehicle leaves.
+// Solid silhouette icons, drawn in the text color.
+const ICONS = {
+  walk: 'M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7',
+  wait: 'M12 6a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM11 9h2v6h-2zM10 1.5h4v2h-4zM11 3.5h2v2.5h-2zM18.6 5.2l1.4-1.4 1.6 1.6-1.4 1.4z',
+};
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name]);
+  path.setAttribute('fill-rule', 'evenodd');
+  svg.append(path);
+  return svg;
+}
+
+// The PATCO connection for a badged row: where to get off, the walk and wait,
+// and when the other vehicle leaves.
 function renderTransfer(svc) {
   const x = svc.transfer;
   if (!x) return null;
-  const step = (label, time, ...more) => h('li', null,
-    h('div', { class: 'xfer-line' }, h('span', null, label), time && h('b', null, time)), more);
-  // The wait sits under the walk, so it doesn't take a step number.
-  const walk = step(`Walk to ${x.dir === 'to' ? x.station : x.boardName}`, `🚶 ${x.walkMin} min`,
-    x.walk && h('div', { class: 'xfer-sub' }, x.walk),
-    h('div', { class: 'xfer-line xfer-wait' }, h('span', null, 'Wait'), h('b', null, `⏱️ ${Math.max(0, x.spare)} min`)));
+  const step = (label, times, sub) => h('li', { class: 'xfer-line' },
+    h('div', null, label, sub && h('div', { class: 'xfer-sub' }, sub)),
+    h('div', { class: 'xfer-times' }, [].concat(times).map((t) => h('b', null, t))));
+  // Walk and wait share one cell on the right, one per line.
+  const walk = step(`Walk to ${x.dir === 'to' ? x.station : x.boardName}`,
+    [[icon('walk'), `${x.walkMin} min`], [icon('wait'), `${Math.max(0, x.spare)} min`]], x.walk);
   const steps = x.dir === 'to'
     ? [
       step(`Get off at ${x.getOff}`, (x.approx ? '~' : '') + clock(x.arrive)),
