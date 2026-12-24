@@ -270,7 +270,7 @@ const patcoPlan = {
   dir: '1', compareStop: '11',
   options: [
     { service: 'school-2-sb', transferStop: '15400', transferName: '17th & Locust', patcoStop: '14', walkMin: 4, walk: 'about 1 block, to the 16th St entrance' },
-    { service: 'school-bsl-sb', transferStop: '1282', transferName: 'Walnut-Locust', patcoStop: '14', walkMin: 4, walk: 'about 1 block, through the underground concourse' },
+    { service: 'school-bsl-sb', transferStop: '1282', transferName: 'Walnut-Locust', patcoStop: '13', walkMin: 4, walk: 'about 1 block east, through the underground concourse' },
     { service: 'school-33-sb', transferStop: '18457', transferName: 'Market & 8th', patcoStop: '11', walkMin: 3, walk: 'same corner, stairs down to the platform' },
   ],
 };
@@ -281,7 +281,7 @@ const fromPatcoPlan = {
   dir: '0', compareStop: '11',
   options: [
     { service: 'cc-2-nb', patcoStop: '14', walkMin: 4, walk: 'about 1 block, out the 16th St exit', homeStop: '13188', homeName: '16th & Spring Garden' },
-    { service: 'cc-bsl-nb', patcoStop: '14', walkMin: 4, walk: 'about 1 block, through the underground concourse', homeStop: '32143', homeName: 'Spring Garden' },
+    { service: 'cc-bsl-nb', patcoStop: '13', walkMin: 4, walk: 'about 1 block west, through the underground concourse', homeStop: '32143', homeName: 'Spring Garden' },
     { service: 'cc-33-nb', patcoStop: '11', walkMin: 3, walk: 'up to street level, same corner', homeStop: '14920', homeName: '20th & Spring Garden' },
   ],
 };
