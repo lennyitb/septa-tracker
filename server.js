@@ -431,7 +431,8 @@ async function planPatco() {
         serviceName: d.service || null, leave: d.t, live: d.live, approx: !!d.approx,
         transferName: o.transferName, arrive, patco: train.t, walkMin: o.walkMin, walk: o.walk,
         station: patco.stopName(o.patcoStop),
-        alt: runTrain ? { runMin: run, patco: runTrain.t } : null,
+        hf: patco.timeAt(train, patcoPlan.destStop),
+        alt: runTrain ? { runMin: run, patco: runTrain.t, hf: patco.timeAt(runTrain, patcoPlan.destStop) } : null,
         compare: patco.timeAt(train, patcoPlan.compareStop) ?? train.t,
       });
     }
@@ -444,14 +445,14 @@ async function planPatco() {
   return { best, others };
 }
 
-// Off the next westbound PATCO at 15-16th & Locust: which of the 2 or the B
-// gets home to Spring Garden first.
+// Off the next westbound PATCO from Haddonfield: which of the 2, the B or the
+// 33 gets home first, counting the walk from the stop to the door.
 async function planFromPatco() {
   const now = Date.now();
   const rt = await getRealtime().catch(() => null);
-  // The next westbound train to reach 8th & Market (it then goes on to
-  // 15-16th & Locust); each option gets off at its own station.
-  const [train] = await patco.departuresAt(fromPatcoPlan.compareStop, fromPatcoPlan.dir, localMidnight, 1);
+  // The next westbound train from Haddonfield; each option gets off at its
+  // own Center City station.
+  const [train] = await patco.departuresAt(fromPatcoPlan.originStop, fromPatcoPlan.dir, localMidnight, 1);
   if (!train) return null;
   const options = [];
   for (const o of fromPatcoPlan.options) {
@@ -466,7 +467,7 @@ async function planFromPatco() {
     const runDep = all.filter((d) => d.t >= off + run * 60_000 && d.t < ready).pop();
     if (runDep) {
       const home = await timeAtStop(svc, runDep, o.homeStop, rt);
-      if (home) alt = { runMin: run, leave: runDep.t, home };
+      if (home) alt = { runMin: run, leave: runDep.t, home, door: home + o.homeWalkMin * 60_000 };
     }
     const deps = all.filter((d) => d.t >= ready);
     for (const d of deps) {
@@ -474,12 +475,13 @@ async function planFromPatco() {
       if (!home) continue;
       options.push({
         service: o.service, route: d.route, serviceName: d.service || null, leave: d.t, home, homeName: o.homeName,
+        homeWalkMin: o.homeWalkMin, door: home + o.homeWalkMin * 60_000, board: train.t,
         off, station: patco.stopName(o.patcoStop), walkMin: o.walkMin, walk: o.walk, boardName: svc.stopName, approx: !!d.approx, alt,
       });
       break;
     }
   }
-  const best = options.sort((a, b) => a.home - b.home)[0] || null;
+  const best = options.sort((a, b) => a.door - b.door)[0] || null;
   return { train: train.t, best, options };
 }
 
@@ -535,7 +537,11 @@ function patcoBadge(id, plan, fromPlan) {
       transfer: {
         dir: 'to', leave: b.leave, getOff: b.transferName, arrive: b.arrive, approx: b.approx,
         walkMin: b.walkMin, walk: b.walk, station: b.station, train: b.patco, gap, spare: gap - b.walkMin,
-        alt: b.alt && { runMin: b.alt.runMin, train: b.alt.patco, spare: minsBetween(b.arrive, b.alt.patco) - b.alt.runMin },
+        hf: b.hf, destWalkMin: patcoPlan.destWalkMin, dest: b.hf && b.hf + patcoPlan.destWalkMin * 60_000,
+        alt: b.alt && {
+          runMin: b.alt.runMin, train: b.alt.patco, spare: minsBetween(b.arrive, b.alt.patco) - b.alt.runMin,
+          hf: b.alt.hf, dest: b.alt.hf && b.alt.hf + patcoPlan.destWalkMin * 60_000,
+        },
       },
     };
   }
@@ -543,11 +549,12 @@ function patcoBadge(id, plan, fromPlan) {
   if (f?.service === id) {
     const gap = minsBetween(f.off, f.leave);
     return {
-      badge: { text: 'Best from PATCO', detail: `${gap} min transfer · home ${clockText(f.home)}`, tight: f.alt ? `run for ${clockText(f.alt.leave)}` : null },
+      badge: { text: 'Best from PATCO', detail: `${gap} min transfer · home ${clockText(f.door)}`, tight: f.alt ? `run for ${clockText(f.alt.leave)}` : null },
       transfer: {
         dir: 'from', station: f.station, off: f.off, walkMin: f.walkMin, walk: f.walk, boardName: f.boardName,
         leave: f.leave, approx: f.approx, home: f.home, homeName: f.homeName, gap, spare: gap - f.walkMin,
-        alt: f.alt && { runMin: f.alt.runMin, leave: f.alt.leave, home: f.alt.home, spare: minsBetween(f.off, f.alt.leave) - f.alt.runMin },
+        board: f.board, homeWalkMin: f.homeWalkMin, door: f.door,
+        alt: f.alt && { runMin: f.alt.runMin, leave: f.alt.leave, home: f.alt.home, door: f.alt.door, spare: minsBetween(f.off, f.alt.leave) - f.alt.runMin },
       },
     };
   }

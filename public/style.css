@@ -172,3 +172,4 @@ footer {
 .xfer-times b { white-space: nowrap; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 3px; height: 20px; }
 .xfer .icon { width: 15px; height: 15px; fill: currentColor; }
 .xfer-sub { font-size: 12px; line-height: 20px; color: var(--muted); }
+.xfer-line.tall { min-height: 40px; }

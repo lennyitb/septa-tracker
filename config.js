@@ -268,6 +268,8 @@ Object.assign(services, {
 // option's train passes, so boarding at different stations is fair.
 const patcoPlan = {
   dir: '1', compareStop: '11',
+  // Ride on to Haddonfield, then walk to the destination.
+  destStop: '4', destWalkMin: 6,
   options: [
     { service: 'school-2-sb', transferStop: '15400', transferName: '17th & Locust', patcoStop: '14', walkMin: 4, walk: 'Walk 1 block East down Locust St' },
     { service: 'school-bsl-sb', transferStop: '1282', transferName: 'Walnut-Locust', patcoStop: '13', walkMin: 5, walk: 'Walk 1 block East down Locust St' },
@@ -279,10 +281,12 @@ const patcoPlan = {
 // 15-16th & Locust, walk to the 2 or the B and ride home to Spring Garden.
 const fromPatcoPlan = {
   dir: '0', compareStop: '11',
+  // Board at Haddonfield; homeWalkMin is the walk from the home stop to the door.
+  originStop: '4',
   options: [
-    { service: 'cc-2-nb', patcoStop: '14', walkMin: 4, walk: 'Exit at 16th St, stop is on the corner', homeStop: '13188', homeName: '16th & Spring Garden' },
-    { service: 'cc-bsl-nb', patcoStop: '13', walkMin: 5, walk: 'Walk 1 block West up Locust St', homeStop: '32143', homeName: 'Spring Garden' },
-    { service: 'cc-33-nb', patcoStop: '11', walkMin: 3, walk: 'Same corner, stairs up', homeStop: '14920', homeName: '20th & Spring Garden' },
+    { service: 'cc-2-nb', patcoStop: '14', walkMin: 4, walk: 'Exit at 16th St, stop is on the corner', homeStop: '13188', homeName: '16th & Spring Garden', homeWalkMin: 2 },
+    { service: 'cc-bsl-nb', patcoStop: '13', walkMin: 5, walk: 'Walk 1 block West up Locust St', homeStop: '32143', homeName: 'Spring Garden', homeWalkMin: 7 },
+    { service: 'cc-33-nb', patcoStop: '11', walkMin: 3, walk: 'Same corner, stairs up', homeStop: '14920', homeName: '20th & Spring Garden', homeWalkMin: 7 },
   ],
 };
 

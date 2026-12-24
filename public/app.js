@@ -127,7 +127,7 @@ function renderTransfer(svc) {
   if (!x) return null;
   const alt = x.alt;
   const col = (times, cls) => h('div', { class: cls }, [].concat(times).map((t) => h('b', null, t)));
-  const step = (label, times, altTimes, sub) => h('li', { class: 'xfer-line' + (alt ? ' two' : '') },
+  const step = (label, times, altTimes, sub) => h('li', { class: 'xfer-line' + (alt ? ' two' : '') + ([].concat(times).length > 1 ? ' tall' : '') },
     h('div', null, label, sub && h('div', { class: 'xfer-sub' }, sub)),
     h('div', { class: 'xfer-times' }, col(times, 'plan'), alt && col(altTimes, 'alt')));
   const tilde = x.approx ? '~' : '';
@@ -141,12 +141,17 @@ function renderTransfer(svc) {
       step(`Get off at ${x.getOff}`, tilde + clock(x.arrive), alt && tilde + clock(x.arrive)),
       walk,
       step('Eastbound PATCO leaves', clock(x.train), alt && clock(alt.train)),
+      x.hf && step('Arrive at Haddonfield', clock(x.hf), alt && alt.hf && clock(alt.hf)),
+      x.hf && step('Walk to destination', [[icon('walk'), `${x.destWalkMin} min`], clock(x.dest)],
+        alt && alt.dest && [[icon('walk'), `${x.destWalkMin} min`], clock(alt.dest)]),
     ]
     : [
-      step(`Get off PATCO at ${x.station}`, clock(x.off), alt && clock(x.off)),
+      step('Westbound PATCO leaves Haddonfield', clock(x.board), alt && clock(x.board)),
+      step(`Get off at ${x.station}`, clock(x.off), alt && clock(x.off)),
       walk,
       step(`The ${svc.routeLabel || svc.routes[0]} leaves`, tilde + clock(x.leave), alt && tilde + clock(alt.leave)),
-      step(`Home at ${x.homeName}`, clock(x.home), alt && clock(alt.home)),
+      step(`Walk home from ${x.homeName}`, [[icon('walk'), `${x.homeWalkMin} min`], clock(x.door)],
+        alt && [[icon('walk'), `${x.homeWalkMin} min`], clock(alt.door)]),
     ];
   return h('div', { class: 'xfer' },
     h('div', { class: 'xfer-title' }, h('span', null, x.dir === 'to' ? 'PATCO transfer' : 'From PATCO'),
