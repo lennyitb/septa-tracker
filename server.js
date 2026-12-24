@@ -405,6 +405,9 @@ async function timeAtStop(svc, dep, stopId, rt) {
   return list.find((x) => x.trip === dep.trip)?.t ?? null;
 }
 
+// Hurrying (running the block, taking stairs fast) roughly halves a walk.
+const runMin = (walkMin) => Math.max(2, Math.ceil(walkMin / 2));
+
 async function planPatco() {
   const now = Date.now();
   const rt = await getRealtime().catch(() => null);
@@ -421,11 +424,14 @@ async function planPatco() {
       const ready = arrive + o.walkMin * 60_000;
       const train = trains.find((t) => t.t >= ready);
       if (!train) continue;
+      const run = runMin(o.walkMin);
+      const runTrain = trains.filter((t) => t.t >= arrive + run * 60_000 && t.t < ready).pop();
       options.push({
         service: o.service, route: d.route, routeLabel: svc.routeLabel || d.route, color: svc.color,
         serviceName: d.service || null, leave: d.t, live: d.live, approx: !!d.approx,
         transferName: o.transferName, arrive, patco: train.t, walkMin: o.walkMin, walk: o.walk,
         station: patco.stopName(o.patcoStop),
+        alt: runTrain ? { runMin: run, patco: runTrain.t } : null,
         compare: patco.timeAt(train, patcoPlan.compareStop) ?? train.t,
       });
     }
@@ -453,13 +459,22 @@ async function planFromPatco() {
     const off = patco.timeAt(train, o.patcoStop);
     if (!off) continue;
     const ready = off + o.walkMin * 60_000;
-    const deps = (await departures(svc, 6)).filter((d) => d.t >= ready);
+    const run = runMin(o.walkMin);
+    const all = await departures(svc, 6);
+    // A departure you only make by running from the train.
+    let alt = null;
+    const runDep = all.filter((d) => d.t >= off + run * 60_000 && d.t < ready).pop();
+    if (runDep) {
+      const home = await timeAtStop(svc, runDep, o.homeStop, rt);
+      if (home) alt = { runMin: run, leave: runDep.t, home };
+    }
+    const deps = all.filter((d) => d.t >= ready);
     for (const d of deps) {
       const home = await timeAtStop(svc, d, o.homeStop, rt);
       if (!home) continue;
       options.push({
         service: o.service, route: d.route, serviceName: d.service || null, leave: d.t, home, homeName: o.homeName,
-        off, station: patco.stopName(o.patcoStop), walkMin: o.walkMin, walk: o.walk, boardName: svc.stopName, approx: !!d.approx,
+        off, station: patco.stopName(o.patcoStop), walkMin: o.walkMin, walk: o.walk, boardName: svc.stopName, approx: !!d.approx, alt,
       });
       break;
     }
@@ -516,10 +531,11 @@ function patcoBadge(id, plan, fromPlan) {
   if (b?.service === id) {
     const gap = minsBetween(b.arrive, b.patco);
     return {
-      badge: { text: 'Best for PATCO', detail: `${clockText(b.patco)} train · ${gap} min transfer` },
+      badge: { text: 'Best for PATCO', detail: `${clockText(b.patco)} train · ${gap} min transfer`, tight: b.alt ? `run for ${clockText(b.alt.patco)}` : null },
       transfer: {
         dir: 'to', leave: b.leave, getOff: b.transferName, arrive: b.arrive, approx: b.approx,
         walkMin: b.walkMin, walk: b.walk, station: b.station, train: b.patco, gap, spare: gap - b.walkMin,
+        alt: b.alt && { runMin: b.alt.runMin, train: b.alt.patco, spare: minsBetween(b.arrive, b.alt.patco) - b.alt.runMin },
       },
     };
   }
@@ -527,10 +543,11 @@ function patcoBadge(id, plan, fromPlan) {
   if (f?.service === id) {
     const gap = minsBetween(f.off, f.leave);
     return {
-      badge: { text: 'Best from PATCO', detail: `${gap} min transfer · home ${clockText(f.home)}` },
+      badge: { text: 'Best from PATCO', detail: `${gap} min transfer · home ${clockText(f.home)}`, tight: f.alt ? `run for ${clockText(f.alt.leave)}` : null },
       transfer: {
         dir: 'from', station: f.station, off: f.off, walkMin: f.walkMin, walk: f.walk, boardName: f.boardName,
         leave: f.leave, approx: f.approx, home: f.home, homeName: f.homeName, gap, spare: gap - f.walkMin,
+        alt: f.alt && { runMin: f.alt.runMin, leave: f.alt.leave, home: f.alt.home, spare: minsBetween(f.off, f.alt.leave) - f.alt.runMin },
       },
     };
   }

@@ -101,11 +101,10 @@ function noTrackingNote(svc) {
   return `${agency} has no live tracking for ${line}, so these are scheduled times.`;
 }
 
-// The PATCO connection for a badged row: where to get off, the walk, and
-// when the other vehicle leaves.
 // Solid silhouette icons, drawn in the text color.
 const ICONS = {
   walk: 'M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7',
+  run: 'M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9l1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.5l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2v-3.4l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z',
   wait: 'M12 6a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM11 9h2v6h-2zM10 1.5h4v2h-4zM11 3.5h2v2.5h-2zM18.6 5.2l1.4-1.4 1.6 1.6-1.4 1.4z',
 };
 function icon(name) {
@@ -121,30 +120,37 @@ function icon(name) {
 }
 
 // The PATCO connection for a badged row: where to get off, the walk and wait,
-// and when the other vehicle leaves.
+// and when the other vehicle leaves. When an earlier connection is only
+// possible by running, a second, italic column shows that timeline.
 function renderTransfer(svc) {
   const x = svc.transfer;
   if (!x) return null;
-  const step = (label, times, sub) => h('li', { class: 'xfer-line' },
+  const alt = x.alt;
+  const col = (times, cls) => h('div', { class: cls }, [].concat(times).map((t) => h('b', null, t)));
+  const step = (label, times, altTimes, sub) => h('li', { class: 'xfer-line' + (alt ? ' two' : '') },
     h('div', null, label, sub && h('div', { class: 'xfer-sub' }, sub)),
-    h('div', { class: 'xfer-times' }, [].concat(times).map((t) => h('b', null, t))));
+    h('div', { class: 'xfer-times' }, col(times, 'plan'), alt && col(altTimes, 'alt')));
+  const tilde = x.approx ? '~' : '';
+  const spare = (n) => `${Math.max(0, n)} min`;
   // Walk and wait share one cell on the right, one per line.
   const walk = step(`Walk to ${x.dir === 'to' ? x.station : x.boardName}`,
-    [[icon('walk'), `${x.walkMin} min`], [icon('wait'), `${Math.max(0, x.spare)} min`]], x.walk);
+    [[icon('walk'), `${x.walkMin} min`], [icon('wait'), spare(x.spare)]],
+    alt && [[icon('run'), `${alt.runMin} min`], [icon('wait'), spare(alt.spare)]], x.walk);
   const steps = x.dir === 'to'
     ? [
-      step(`Get off at ${x.getOff}`, (x.approx ? '~' : '') + clock(x.arrive)),
+      step(`Get off at ${x.getOff}`, tilde + clock(x.arrive), alt && tilde + clock(x.arrive)),
       walk,
-      step('Eastbound PATCO leaves', clock(x.train)),
+      step('Eastbound PATCO leaves', clock(x.train), alt && clock(alt.train)),
     ]
     : [
-      step(`Get off PATCO at ${x.station}`, clock(x.off)),
+      step(`Get off PATCO at ${x.station}`, clock(x.off), alt && clock(x.off)),
       walk,
-      step(`The ${svc.routeLabel || svc.routes[0]} leaves`, (x.approx ? '~' : '') + clock(x.leave)),
-      step(`Home at ${x.homeName}`, clock(x.home)),
+      step(`The ${svc.routeLabel || svc.routes[0]} leaves`, tilde + clock(x.leave), alt && tilde + clock(alt.leave)),
+      step(`Home at ${x.homeName}`, clock(x.home), alt && clock(alt.home)),
     ];
   return h('div', { class: 'xfer' },
-    h('div', { class: 'xfer-title' }, x.dir === 'to' ? 'PATCO transfer' : 'From PATCO'),
+    h('div', { class: 'xfer-title' }, h('span', null, x.dir === 'to' ? 'PATCO transfer' : 'From PATCO'),
+      alt && h('span', { class: 'xfer-heads' }, h('span', null, 'Plan'), h('span', { class: 'alt' }, 'If you run'))),
     h('ol', null, steps));
 }
 
@@ -204,7 +210,8 @@ function renderService(svc) {
   const badge = h('div', { class: 'badge' + (svc.routeLabel.length >= 5 ? ' tiny' : svc.routeLabel.length >= 3 ? ' small' : ''), style: `background:${svc.color}` }, svc.routeLabel);
   return h('section', { class: 'svc' },
     h('button', { 'aria-expanded': String(isOpen), onclick: () => toggle(svc.id) },
-      svc.badge && h('div', { class: 'best-row' }, h('span', { class: 'best-badge' }, svc.badge.text, h('span', null, ` · ${svc.badge.detail}`))),
+      svc.badge && h('div', { class: 'best-row' }, h('span', { class: 'best-badge' }, svc.badge.text, h('span', null, ` · ${svc.badge.detail}`)),
+        svc.badge.tight && h('span', { class: 'tight-badge' }, icon('run'), svc.badge.tight)),
       badge,
       h('div', { class: 'what' },
         h('div', { class: 'dir' }, svc.label, h('span', { class: 'dest' }, ` ${dest}`)),
