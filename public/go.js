@@ -155,7 +155,10 @@ const about = (l, t) => (l.approx ? '~' : '') + clock(t);
 const inMins = (t) => (mins(t) < 1 ? 'now' : mins(t) >= 60 ? `at ${clock(t)}` : `in ${mins(t)} min`);
 
 const legBadge = (l) => routeBadge(l.routeLabel === 'OWL' ? 'OWL' : l.route, l.color);
-const goTo = (l) => ['Go to ', legBadge(l), ' ', l.board];
+// Stations are signed for the line (B), whichever train is next; only the
+// train itself is a B1 or B2.
+const stopBadge = (l) => (/^B[12]$/.test(l.route) ? routeBadge('B', l.color) : legBadge(l));
+const goTo = (l) => ['Go to ', stopBadge(l), ' ', l.board];
 // Minutes left to stand around once the walk is taken off.
 const slack = (l, walkMin) => mins(l.leave) - walkMin;
 
@@ -224,7 +227,7 @@ function renderSteps(p) {
 // ---- rendering -----------------------------------------------------------
 
 // Yellow minimizes, red closes.
-const dot = (kind, label, onclick) => h('button', { class: `go-dot ${kind}`, 'aria-label': label, onclick }, h('span', null, kind === 'red' ? '✕' : '–'));
+const dot = (kind, label, onclick) => h('button', { class: `go-dot ${kind}`, 'aria-label': label, onclick }, h('span'));
 const chips = (legs) => h('span', { class: 'go-chips' }, legs.map(legBadge));
 
 // "4 min later" / "4 min sooner" than the pinned trip.

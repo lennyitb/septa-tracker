@@ -190,11 +190,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 #trip .go-bar-main { flex: 1; min-width: 0; text-align: left; padding: 9px 0 9px 16px; }
 .go-bar-main b, .go-bar-main > span { display: block; }
 .go-bar-main b { font-size: 16px; line-height: 1.25; }
-.go-bar-main > span { font-size: 13px; }
-#trip .go-dot { flex: none; width: 46px; min-height: 46px; display: flex; align-items: center; justify-content: center; }
-.go-dot span { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; line-height: 1; }
-.go-dot.red span { background: #d92d20; color: #fff; }
-.go-dot.yellow span { background: #fbbc05; color: #3d2c00; font-size: 20px; }
+.go-bar-main > span { font-size: 13px; margin-top: 3px; }
+#trip .go-dot { flex: none; width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.go-dot span { width: 20px; height: 20px; border-radius: 50%; }
+.go-dot.red span { background: #ff5f57; }
+.go-dot.yellow span { background: #febc2e; }
 #trip .go-bar .go-dot { width: 56px; }
 .go-bar .go-dot span { box-shadow: 0 0 0 2px #fff; }
 .go-scrim { position: fixed; inset: 0; z-index: 3; background: rgba(0,0,0,.45); touch-action: none; }
@@ -211,13 +211,23 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .go-head > :first-child { flex: 1; }
 .go-head h3 { font-size: 22px; margin: 0; }
 .go-head .go-dot { margin-top: -8px; }
-.go-head .go-dot:last-child { margin-right: -8px; }
+.go-head .go-dot:last-child { margin-right: -10px; }
+.go-head .go-dot + .go-dot { margin-left: -8px; }
 .go-arrive { color: var(--muted); }
 .go-arrive b { color: var(--text); }
 .go-route { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .go-best { background: var(--go); color: #fff; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; }
 .go-slower { color: var(--muted); font-size: 13px; }
-#trip .mini-badge { display: inline-block; font-size: .85em; line-height: 1.3; padding: 0 6px; text-align: center; }
+/* A route badge in a line of text: same baseline as the words, lettering centered in the box. */
+#trip .mini-badge, .xfer .mini-badge {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: baseline;
+  box-sizing: border-box; height: 1.5em; min-width: 1.8em; padding: 0 .45em; border-radius: .4em; font-size: .85em; line-height: 1;
+}
+/* Fonts round their baseline to whole pixels, which leaves small lettering high in
+   its box. Trimming the line to the capitals makes the padding exactly even. */
+@supports (text-box: trim-both cap alphabetic) {
+  #trip .mini-badge, .xfer .mini-badge { display: inline-block; height: auto; text-align: center; text-box: trim-both cap alphabetic; padding: .37em .45em; }
+}
 .go-now .mini-badge, .go-bar .mini-badge { box-shadow: 0 0 0 1.5px #fff; margin: 0 2px; }
 .go-now b, .go-now span:not(.mini-badge) { display: block; }
 .go-now span:not(.mini-badge) { font-size: 14px; font-weight: 500; margin-top: 2px; }
@@ -251,7 +261,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .go-fix { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
 #trip .go-fix button { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--go-text); color: var(--go-text); background: var(--card); font-size: 14px; font-weight: 600; }
 #trip .go-way { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 0; border-top: 1px solid var(--line); text-align: left; }
-.go-chips { display: flex; gap: 4px; flex: none; }
+.go-chips { display: flex; align-items: center; gap: 4px; flex: none; }
 .go-way-what { flex: 1; min-width: 0; font-size: 14px; line-height: 1.25; }
 .go-way-what i { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
 .go-way-what .icon { width: 12px; height: 12px; fill: currentColor; }
@@ -259,4 +269,3 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .go-way-end small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .go-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 12px; }
 #trip .go-foot button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--text); font-size: 15px; font-weight: 600; }
-.xfer .mini-badge { display: inline-block; font-size: 12px; line-height: 17px; padding: 0 5px; }
