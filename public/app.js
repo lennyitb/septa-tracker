@@ -89,6 +89,8 @@ function renderWhen(svc) {
   );
 }
 
+const routeBadge = (label, color) => h('span', { class: 'mini-badge', style: `background:${color}` }, label);
+
 function routeTag(svc, d) {
   // For combined services (4/16) say which route each trip is.
   return svc.routes.length > 1 ? d.route + ' ' : '';
@@ -133,7 +135,7 @@ function renderTransfer(svc) {
   const tilde = x.approx ? '~' : '';
   const spare = (n) => `${Math.max(0, n)} min`;
   // Walk and wait share one cell on the right, one per line.
-  const walk = step(`Walk to ${x.dir === 'to' ? x.station : x.boardName}`,
+  const walk = step(x.dir === 'to' ? ['Go to ', routeBadge('PATCO', '#BC0035'), ' ', x.station] : ['Go to ', routeBadge(svc.routeLabel, svc.color), ' ', x.boardName],
     [[icon('walk'), `${x.walkMin} min`], [icon('wait'), spare(x.spare)]],
     alt && [[icon('run'), `${alt.runMin} min`], [icon('wait'), spare(alt.spare)]], x.walk);
   const steps = x.dir === 'to'
@@ -142,7 +144,7 @@ function renderTransfer(svc) {
       walk,
       step('Eastbound PATCO leaves', clock(x.train), alt && clock(alt.train)),
       x.hf && step('Arrive at Haddonfield', clock(x.hf), alt && alt.hf && clock(alt.hf)),
-      x.hf && step('Walk to destination', [[icon('walk'), `${x.destWalkMin} min`], clock(x.dest)],
+      x.hf && step('Go to destination', [[icon('walk'), `${x.destWalkMin} min`], clock(x.dest)],
         alt && alt.dest && [[icon('walk'), `${x.destWalkMin} min`], clock(alt.dest)]),
     ]
     : [
@@ -150,7 +152,7 @@ function renderTransfer(svc) {
       step(`Get off at ${x.station}`, clock(x.off), alt && clock(x.off)),
       walk,
       step(`The ${svc.routeLabel || svc.routes[0]} leaves`, tilde + clock(x.leave), alt && tilde + clock(alt.leave)),
-      step(`Walk home from ${x.homeName}`, [[icon('walk'), `${x.homeWalkMin} min`], clock(x.door)],
+      step(`Go home from ${x.homeName}`, [[icon('walk'), `${x.homeWalkMin} min`], clock(x.door)],
         alt && [[icon('walk'), `${x.homeWalkMin} min`], clock(alt.door)]),
     ];
   return h('div', { class: 'xfer' },

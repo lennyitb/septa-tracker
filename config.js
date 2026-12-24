@@ -4,6 +4,7 @@
 // https://www3.septa.org/developer/gtfs_public.zip). Each service has an
 // `anchor` stop (the one the big "N min" number is for) and a `window` of
 // stops around it, in travel order, shown when the service is tapped.
+// Stations use SEPTA's official names, as in the GTFS feed.
 
 const BUS = '#2a2a2a';
 const BSL = '#F26100';
@@ -27,12 +28,12 @@ const services = {
     routes: ['B1', 'B2'], split: true,
     // Window stop -> that route's stop id; a stop missing here is skipped.
     routeStops: { B2: { '32140': '32140', '33030': '32141', '32142': '32142', '32143': '32143', '32147': '32147' } }, mode: 'subway', color: BSL, routeLabel: 'B',
-    label: 'Northbound', towards: 'Fern Rock', stopName: 'Spring Garden',
+    label: 'Northbound', towards: 'Fern Rock', stopName: 'Broad-Spring Garden',
     anchor: '32143',
     window: [
-      ['32140', 'Walnut-Locust'], ['33030', 'City Hall'], ['32142', 'Race-Vine'],
-      ['32143', 'Spring Garden'],
-      ['32146', 'Fairmount'], ['32147', 'Girard'], ['32148', 'Cecil B. Moore'],
+      ['32140', 'Walnut-Locust'], ['33030', '15th St/City Hall'], ['32142', 'Race-Vine'],
+      ['32143', 'Broad-Spring Garden'],
+      ['32146', 'Fairmount'], ['32147', 'Broad-Girard'], ['32148', 'Cecil B. Moore'],
     ],
   },
   'school-2-sb': {
@@ -48,12 +49,12 @@ const services = {
   'school-bsl-sb': {
     routes: ['B1', 'B2'], split: true,
     routeStops: { B2: { '20966': '20966', '1279': '1279', '1280': '1280', '33029': '1281', '1282': '1282' } }, mode: 'subway', color: BSL, routeLabel: 'B',
-    label: 'Southbound', towards: 'NRG', stopName: 'Spring Garden',
+    label: 'Southbound', towards: 'NRG', stopName: 'Broad-Spring Garden',
     anchor: '1279',
     window: [
-      ['1277', 'Cecil B. Moore'], ['20966', 'Girard'], ['1278', 'Fairmount'],
-      ['1279', 'Spring Garden'],
-      ['1280', 'Race-Vine'], ['33029', 'City Hall'], ['1282', 'Walnut-Locust'],
+      ['1277', 'Cecil B. Moore'], ['20966', 'Broad-Girard'], ['1278', 'Fairmount'],
+      ['1279', 'Broad-Spring Garden'],
+      ['1280', 'Race-Vine'], ['33029', '15th St/City Hall'], ['1282', 'Walnut-Locust'],
     ],
   },
   'school-43-eb': {
@@ -156,9 +157,9 @@ const services = {
     label: 'Southbound', towards: 'NRG', stopName: 'Cecil B. Moore',
     anchor: '1277',
     window: [
-      ['142', 'Allegheny'], ['2439', 'North Philadelphia'], ['1276', 'Susquehanna-Dauphin'],
+      ['142', 'Broad-Allegheny'], ['2439', 'North Philadelphia'], ['1276', 'Susquehanna-Dauphin'],
       ['1277', 'Cecil B. Moore'],
-      ['20966', 'Girard'], ['1278', 'Fairmount'], ['1279', 'Spring Garden'],
+      ['20966', 'Broad-Girard'], ['1278', 'Fairmount'], ['1279', 'Broad-Spring Garden'],
     ],
   },
   'home-2-nb': {
@@ -176,9 +177,9 @@ const services = {
     label: 'Northbound', towards: 'Fern Rock', stopName: 'Cecil B. Moore',
     anchor: '32148',
     window: [
-      ['32143', 'Spring Garden'], ['32146', 'Fairmount'], ['32147', 'Girard'],
+      ['32143', 'Broad-Spring Garden'], ['32146', 'Fairmount'], ['32147', 'Broad-Girard'],
       ['32148', 'Cecil B. Moore'],
-      ['32149', 'Susquehanna-Dauphin'], ['32150', 'North Philadelphia'], ['32151', 'Allegheny'],
+      ['32149', 'Susquehanna-Dauphin'], ['32150', 'North Philadelphia'], ['32151', 'Broad-Allegheny'],
     ],
   },
   'home-broad-sb': {
@@ -223,7 +224,7 @@ Object.assign(services, {
     window: [
       ['32138', 'Ellsworth-Federal'], ['32139', 'Lombard-South'],
       ['32140', 'Walnut-Locust'],
-      ['33030', 'City Hall'], ['32142', 'Race-Vine'], ['32143', 'Spring Garden'], ['32146', 'Fairmount'],
+      ['33030', '15th St/City Hall'], ['32142', 'Race-Vine'], ['32143', 'Broad-Spring Garden'], ['32146', 'Fairmount'],
     ],
   },
   'cc-33-nb': {
@@ -239,15 +240,15 @@ Object.assign(services, {
   },
   'cc-l-eb': {
     routes: ['L1'], mode: 'subway', color: L_BLUE, routeLabel: 'L',
-    label: 'Eastbound', towards: 'Frankford', stopName: '15th St',
+    label: 'Eastbound', towards: 'Frankford', stopName: '15th St/City Hall',
     anchor: '1392',
-    window: [['2452', '40th St'], ['2453', '34th St'], ['21532', '30th St'], ['1392', '15th St'], ['2455', '13th St'], ['2457', '8th-Market']],
+    window: [['2452', '40th St'], ['2453', '34th St'], ['21532', 'Drexel Station at 30th St'], ['1392', '15th St/City Hall'], ['2455', '13th St'], ['2457', '8th-Market']],
   },
   'cc-l-wb': {
     routes: ['L1'], mode: 'subway', color: L_BLUE, routeLabel: 'L',
-    label: 'Westbound', towards: '69th St', stopName: '15th St',
+    label: 'Westbound', towards: '69th St', stopName: '15th St/City Hall',
     anchor: '32175',
-    window: [['32172', '8th-Market'], ['32174', '13th St'], ['32175', '15th St'], ['32176', '30th St'], ['32177', '34th St'], ['32178', '40th St']],
+    window: [['32172', '8th-Market'], ['32174', '13th St'], ['32175', '15th St/City Hall'], ['32176', 'Drexel Station at 30th St'], ['32177', '34th St'], ['32178', '40th St']],
   },
   'cc-trolley-wb': {
     routes: ['T1', 'T2', 'T3', 'T4', 'T5'], mode: 'bus', color: TROLLEY, routeLabel: 'T',
@@ -285,7 +286,7 @@ const fromPatcoPlan = {
   originStop: '4',
   options: [
     { service: 'cc-2-nb', patcoStop: '14', walkMin: 4, walk: 'Exit at 16th St, stop is on the corner', homeStop: '13188', homeName: '16th & Spring Garden', homeWalkMin: 2 },
-    { service: 'cc-bsl-nb', patcoStop: '13', walkMin: 5, walk: 'Walk 1 block West up Locust St', homeStop: '32143', homeName: 'Spring Garden', homeWalkMin: 7 },
+    { service: 'cc-bsl-nb', patcoStop: '13', walkMin: 5, walk: 'Walk 1 block West up Locust St', homeStop: '32143', homeName: 'Broad-Spring Garden', homeWalkMin: 7 },
     { service: 'cc-33-nb', patcoStop: '11', walkMin: 3, walk: 'Same corner, stairs up', homeStop: '14920', homeName: '20th & Spring Garden', homeWalkMin: 7 },
   ],
 };
@@ -363,7 +364,7 @@ const tripOptions = {
   ],
   'temple>home': [
     { id: '2', legs: [ride('home-2-sb', '33', '17th & Spring Garden')], end: last(1) },
-    { id: 'B', legs: [ride('home-bsl-sb', '1279', 'Spring Garden')], end: last(7) },
+    { id: 'B', legs: [ride('home-bsl-sb', '1279', 'Broad-Spring Garden')], end: last(7) },
     { id: '4/16', legs: [ride('home-broad-sb', '17168', 'Broad & Spring Garden')], end: last(7) },
     { id: 'OWL', night: true, legs: [ride('temple-owl-sb', '17168', 'Broad & Spring Garden')], end: last(7) },
   ],
@@ -379,7 +380,7 @@ const tripOptions = {
   ],
   'center>home': [
     { id: '2', legs: [ride('cc-2-nb', '13188', '16th & Spring Garden')], end: last(2) },
-    { id: 'B', legs: [ride('cc-bsl-nb', '32143', 'Spring Garden')], end: last(7) },
+    { id: 'B', legs: [ride('cc-bsl-nb', '32143', 'Broad-Spring Garden')], end: last(7) },
     { id: '33', legs: [ride('cc-33-nb', '14920', '20th & Spring Garden')], end: last(7) },
     { id: 'OWL', night: true, legs: [ride('cc-owl-nb', '17265', 'Broad & Spring Garden')], end: last(7) },
   ],
@@ -403,7 +404,7 @@ const tripOptions = {
   ],
   'haddonfield>home': [
     { id: '2', legs: [patcoIn('cc-2-nb'), offPatco('cc-2-nb', ride('cc-2-nb', '13188', '16th & Spring Garden'))], end: last(2) },
-    { id: 'B', legs: [patcoIn('cc-bsl-nb'), offPatco('cc-bsl-nb', ride('cc-bsl-nb', '32143', 'Spring Garden'))], end: last(7) },
+    { id: 'B', legs: [patcoIn('cc-bsl-nb'), offPatco('cc-bsl-nb', ride('cc-bsl-nb', '32143', 'Broad-Spring Garden'))], end: last(7) },
     { id: '33', legs: [patcoIn('cc-33-nb'), offPatco('cc-33-nb', ride('cc-33-nb', '14920', '20th & Spring Garden'))], end: last(7) },
     { id: 'OWL', night: true, legs: [ride('hf-patco-wb', '14', null), owlIn('17265', 'Broad & Spring Garden')], end: last(7) },
   ],

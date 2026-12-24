@@ -151,41 +151,51 @@ const madeAlt = () => swapTrip({ ...pinned.trip, legs: pinned.trip.alt.legs, arr
 const placeName = { home: 'home', temple: 'school', center: 'Center City', haddonfield: 'your destination' };
 const tripName = { home: 'Trip home', temple: 'Trip to school', center: 'Trip to Center City', haddonfield: 'Trip to Haddonfield' };
 const theRoute = (l) => (l.routeLabel === 'PATCO' ? 'PATCO' : l.routeLabel === 'OWL' ? 'the Owl bus' : `the ${l.route}`);
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const about = (l, t) => (l.approx ? '~' : '') + clock(t);
 const inMins = (t) => (mins(t) < 1 ? 'now' : mins(t) >= 60 ? `at ${clock(t)}` : `in ${mins(t)} min`);
 
-// One entry per step. `until` is when it's over; `now` is what the headline
-// says while it's the current one.
+const legBadge = (l) => routeBadge(l.routeLabel === 'OWL' ? 'OWL' : l.route, l.color);
+const goTo = (l) => ['Go to ', legBadge(l), ' ', l.board];
+// Minutes left to stand around once the walk is taken off.
+const slack = (l, walkMin) => mins(l.leave) - walkMin;
+
+// One entry per step. `until` is when it's over; `now` is the headline while
+// it's the current one, and `when` is the smaller line under that.
 function stepsOf(trip, to) {
   const out = [];
   trip.legs.forEach((l, i) => {
     const w = l.walk, before = trip.legs[i - 1];
     const walkMin = w.run ? w.runMin : w.min;
-    const walkIcon = [icon(w.run ? 'run' : 'walk'), `${walkMin} min`];
-    if (!before) {
-      const leaveBy = l.leave - walkMin * 60_000;
-      if (walkMin) out.push({ until: leaveBy, label: `Walk to ${l.board}`, sub: l.usualBoard && `Detour stop, usually ${l.usualBoard}`, times: [walkIcon, `by ${about(l, leaveBy)}`], now: `Leave ${inMins(leaveBy)} for ${l.board}` });
-    } else {
-      out.push({
-        until: Math.min(l.leave, before.arrive + walkMin * 60_000), label: `Walk to ${l.board}`, sub: w.note,
-        times: [walkIcon, [icon('wait'), `${Math.max(0, Math.round((l.leave - before.arrive) / 60_000) - walkMin)} min`]],
-        now: `Walk to ${l.board} for ${theRoute(l)} at ${about(l, l.leave)}`,
-      });
-    }
-    out.push({ leg: i, until: l.leave, label: `${cap(theRoute(l))} leaves`, sub: [`${l.label} to ${l.dest || l.towards}`, l.live && ' · live'], live: l.live, times: about(l, l.leave), now: `${cap(theRoute(l))} leaves ${l.board} ${inMins(l.leave)}` });
-    out.push({ until: l.arrive, label: `Get off at ${l.off}`, sub: l.usualOff && `Detour stop, usually ${l.usualOff}`, times: about(l, l.arrive), now: `Get off at ${l.off} ${inMins(l.arrive)}` });
+    const there = !before || now() >= before.arrive; // on foot (or about to be) for this one
+    const spare = there ? Math.max(0, slack(l, walkMin)) : Math.max(0, Math.round((l.leave - before.arrive) / 60_000) - walkMin);
+    out.push({
+      until: l.leave, label: goTo(l), sub: before ? w.note : l.usualBoard && `Detour stop, usually ${l.usualBoard}`,
+      times: [[icon(w.run ? 'run' : 'walk'), `${walkMin} min`], ...(now() < l.leave ? [[icon('wait'), `${spare} min`]] : [])],
+      now: goTo(l),
+      when: spare > 0 && walkMin > 0 ? `${spare} min wait less walking time · leaves ${about(l, l.leave)}` : `Leaves ${inMins(l.leave)}${w.run ? ', if you run' : ''}`,
+    });
+    out.push({ leg: i, until: l.leave, label: [legBadge(l), ' leaves'], sub: [`${l.label} to ${l.dest || l.towards}`, l.live && ' · live'], live: l.live, times: about(l, l.leave) });
+    out.push({ until: l.arrive, label: `Get off at ${l.off}`, sub: l.usualOff && `Detour stop, usually ${l.usualOff}`, times: about(l, l.arrive), now: [legBadge(l), ` Get off at ${l.off}`], when: `${about(l, l.arrive)}${mins(l.arrive) < 60 ? `, ${inMins(l.arrive)}` : ''}` });
   });
   if (trip.end.min) {
-    const where = placeName[to] === 'home' ? 'Walk home' : `Walk to ${placeName[to]}`;
-    out.push({ until: trip.arrive, label: where, times: [[icon('walk'), `${trip.end.min} min`], clock(trip.arrive)], now: `${where}, there ${inMins(trip.arrive)}` });
+    const where = to === 'home' ? 'Go home' : `Go to ${placeName[to]}`;
+    out.push({ until: trip.arrive, label: where, times: [[icon('walk'), `${trip.end.min} min`], clock(trip.arrive)], now: where, when: `There ${inMins(trip.arrive)}` });
   }
   return out;
 }
 
+// The current step in a line, with its timing under it.
 function headline(p) {
   const step = stepsOf(p.trip, p.to).find((s) => s.until > now());
-  return step ? step.now : 'You should be there';
+  return step ? { now: step.now, when: step.when } : { now: 'You should be there', when: null };
+}
+
+// How the pinned trip compares with the other ways that don't need a run.
+function verdict(p) {
+  const rest = p.options.filter((o) => !o.legs[0].walk.run).map((o) => o.arrive);
+  if (!rest.length || now() >= p.trip.arrive) return null;
+  const behind = Math.round((p.trip.arrive - Math.min(...rest)) / 60_000);
+  return behind > 0 ? h('span', { class: 'go-slower' }, `${behind} min slower than the best way`) : h('span', { class: 'go-best' }, 'Best way');
 }
 
 function renderSteps(p) {
@@ -213,14 +223,22 @@ function renderSteps(p) {
 
 // ---- rendering -----------------------------------------------------------
 
-const chip = (l) => h('span', { class: 'mini-badge', style: `background:${l.color}` }, l.routeLabel === 'OWL' ? 'OWL' : l.route);
+// Yellow minimizes, red closes.
+const dot = (kind, label, onclick) => h('button', { class: `go-dot ${kind}`, 'aria-label': label, onclick }, h('span', null, kind === 'red' ? '✕' : '–'));
+const chips = (legs) => h('span', { class: 'go-chips' }, legs.map(legBadge));
+
+// "4 min later" / "4 min sooner" than the pinned trip.
+function versus(o) {
+  const d = Math.round((o.arrive - pinned.trip.arrive) / 60_000);
+  return d === 0 ? 'same time' : `${Math.abs(d)} min ${d > 0 ? 'later' : 'sooner'}`;
+}
 
 function renderOption(o) {
   const first = o.legs[0];
   return h('button', { class: 'go-way', onclick: () => swapTrip(o) },
-    h('span', { class: 'go-chips' }, o.legs.map(chip)),
+    chips(o.legs),
     h('span', { class: 'go-way-what' }, `${about(first, first.leave)} from ${first.board}`, first.walk.run && h('i', null, icon('run'), 'if you run')),
-    h('span', { class: 'go-way-end' }, h('small', null, 'arrive '), clock(o.arrive)));
+    h('span', { class: 'go-way-end' }, clock(o.arrive), h('small', null, versus(o))));
 }
 
 function sheet(label, onclose, ...kids) {
@@ -235,7 +253,7 @@ function renderPicker() {
   const close = () => { picker = null; renderTrip(); };
   const names = places?.places || [];
   return sheet('Plan a trip', close,
-    h('div', { class: 'go-head' }, h('h3', null, 'Where are you going?'), h('button', { class: 'go-x', 'aria-label': 'Close', onclick: close }, '✕')),
+    h('div', { class: 'go-head' }, h('h3', null, 'Where are you going?'), dot('red', 'Close', close)),
     p.status && h('p', { class: 'go-status', role: 'status' }, p.status),
     h('div', { class: 'go-label' }, 'From'),
     h('div', { class: 'go-from' }, names.map((x) => h('button', { 'aria-pressed': String(p.from === x.id), onclick: () => { p.from = x.id; p.error = null; if (p.area !== x.id) p.status = null; renderTrip(); } }, x.name))),
@@ -249,12 +267,14 @@ function renderItinerary() {
   const p = pinned;
   const small = () => setTrip({ ...pinned, small: true });
   const age = Date.now() - p.at;
+  const head = headline(p);
   return sheet('Your trip', small,
     h('div', { class: 'go-head' },
       h('div', null, h('h3', null, tripName[p.to]), h('div', { class: 'go-arrive' }, 'Arrive ', h('b', null, clock(p.trip.arrive)))),
-      h('button', { class: 'go-x', 'aria-label': 'Minimize', onclick: small }, '▾'),
-      h('button', { class: 'go-x', 'aria-label': 'End trip', onclick: () => setTrip(null) }, '✕')),
-    h('div', { class: 'go-now' }, headline(p)),
+      dot('yellow', 'Minimize', small),
+      dot('red', 'End trip', () => setTrip(null))),
+    h('div', { class: 'go-route' }, chips(p.trip.legs), verdict(p)),
+    h('div', { class: 'go-now' }, h('b', null, head.now), head.when && h('span', null, head.when)),
     p.note && now() - p.note.at < NOTE_MS && h('p', { class: 'go-note', role: 'status' }, p.note.text),
     renderSteps(p),
     p.options.length > 0 && now() < p.trip.arrive && [h('div', { class: 'go-label' }, 'Other ways'), p.options.map(renderOption)],
@@ -265,10 +285,11 @@ function renderItinerary() {
 
 function renderBar() {
   if (!pinned) return h('button', { class: 'go-button', onclick: openPicker }, 'Go');
+  const head = headline(pinned);
   return h('div', { class: 'go-bar' },
     h('button', { class: 'go-bar-main', 'aria-label': 'Open your trip', onclick: () => { setTrip({ ...pinned, small: false }); followTrip(); } },
-      h('b', null, headline(pinned)), h('span', null, `${tripName[pinned.to]} · arrive ${clock(pinned.trip.arrive)}`)),
-    h('button', { class: 'go-x', 'aria-label': 'End trip', onclick: () => setTrip(null) }, '✕'));
+      h('b', null, head.now), h('span', null, head.when || tripName[pinned.to])),
+    dot('red', 'End trip', () => setTrip(null)));
 }
 
 function renderTrip() {
