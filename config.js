@@ -285,9 +285,9 @@ const fromPatcoPlan = {
   // Board at Haddonfield; homeWalkMin is the walk from the home stop to the door.
   originStop: '4',
   options: [
-    { service: 'cc-2-nb', patcoStop: '14', walkMin: 4, walk: 'Exit at 16th St, stop is on the corner', homeStop: '13188', homeName: '16th & Spring Garden', homeWalkMin: 2 },
+    { service: 'cc-2-nb', patcoStop: '14', walkMin: 4, walk: 'Best exit is 16th St SE', homeStop: '13188', homeName: '16th & Spring Garden', homeWalkMin: 2 },
     { service: 'cc-bsl-nb', patcoStop: '13', walkMin: 5, walk: 'Walk 1 block West up Locust St', homeStop: '32143', homeName: 'Broad-Spring Garden', homeWalkMin: 7 },
-    { service: 'cc-33-nb', patcoStop: '11', walkMin: 3, walk: 'Same corner, stairs up', homeStop: '14920', homeName: '20th & Spring Garden', homeWalkMin: 7 },
+    { service: 'cc-33-nb', patcoStop: '11', walkMin: 3, walk: 'Best exit is 8th & Market NE, stop is 150 ft East', homeStop: '14920', homeName: '20th & Spring Garden', homeWalkMin: 7 },
   ],
 };
 

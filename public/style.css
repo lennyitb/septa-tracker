@@ -260,12 +260,17 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .go-steps .xfer-sub { font-weight: 400; line-height: 17px; }
 .go-fix { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
 #trip .go-fix button { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--go-text); color: var(--go-text); background: var(--card); font-size: 14px; font-weight: 600; }
-#trip .go-way { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 0; border-top: 1px solid var(--line); text-align: left; }
-.go-chips { display: flex; align-items: center; gap: 4px; flex: none; }
-.go-way-what { flex: 1; min-width: 0; font-size: 14px; line-height: 1.25; }
-.go-way-what i { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
-.go-way-what .icon { width: 12px; height: 12px; fill: currentColor; }
-.go-way-end { flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-.go-way-end small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
-.go-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 12px; }
-#trip .go-foot button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--text); font-size: 15px; font-weight: 600; }
+#trip .go-way { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 7px 0; border-top: 1px solid var(--line); text-align: left; }
+#trip .go-way.mine { background: var(--go-bg); margin: 0 -8px; padding: 7px 8px; width: calc(100% + 16px); border-radius: 10px; border-color: transparent; }
+.go-chips { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.go-way-leave, .go-way-end { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.go-way-leave { width: 66px; }
+.go-way-end { text-align: right; }
+.go-way-what { flex: 1; min-width: 0; }
+.go-way-line { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.go-way small { display: block; font-size: 12px; font-weight: 400; line-height: 17px; color: var(--muted); }
+.go-way i { white-space: nowrap; }
+.go-way .icon { width: 12px; height: 12px; fill: currentColor; vertical-align: -2px; }
+.go-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 8px; }
+.go-list-head .go-label { margin: 0; }
+#trip .go-list-head button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--text); font-size: 15px; font-weight: 600; }

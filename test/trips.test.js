@@ -17,7 +17,7 @@ function setup({ rt = null, buses = [['bus1', 5], ['bus2', 20]], trains = [18, 2
     tripOptions: { ...config.tripOptions, 'home>haddonfield': config.tripOptions['home>haddonfield'].filter((o) => o.id === '2') },
     runMin: (m) => Math.min(m, Math.max(2, Math.ceil(m / 2))),
     routeStopId: (svc, route, sid) => sid, detouredStops: () => [],
-    departures: async () => buses.map(([trip, m]) => ({ trip, route: '2', t: at(m), live: false })),
+    departures: async () => buses.map(([trip, m]) => ({ trip, route: '2', t: at(m), live: false })).sort((a, b) => a.t - b.t),
     timeAtStop: async (svc, dep) => busOff[dep.trip],
     reroutes: async () => ({}), bClosedNow: async () => false, localMidnight: () => 0,
     realtime: async () => live,
@@ -38,6 +38,12 @@ test('plans door to door and offers the train you can run for', async () => {
   assert.deepEqual(trip.legs.map((l) => l.trip), ['bus1', '20260101:T 25']);
   assert.equal(trip.arrive, at(25 + 19 + 6));
   assert.equal(trip.alt.legs[1].trip, '20260101:T 18');
+});
+
+test('lists the next hour in order, keeping the last bus that makes each train', async () => {
+  // a and b both make the +40 train; e leaves after the hour is up.
+  const { options } = await setup({ buses: [['a', 20], ['b', 24], ['c', 5], ['d', 50], ['e', 70]], trains: [25, 40, 90, 120] }).plan({ key: 'home>haddonfield', walks: {} });
+  assert.deepEqual(options.map((o) => o.legs[0].trip), ['c', 'b', 'd']);
 });
 
 test('keeps the same vehicles after they have left every feed', async () => {

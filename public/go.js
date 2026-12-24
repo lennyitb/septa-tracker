@@ -141,7 +141,8 @@ function noteText(notes, trip) {
 }
 
 function swapTrip(trip) {
-  setTrip({ ...pinned, trip, note: null });
+  setTrip({ ...pinned, trip, options: [pinned.trip, ...pinned.options].filter((o) => !sameTrip(o, trip)), note: null });
+  tripEl.querySelector('.go-sheet')?.scrollTo(0, 0);
   followTrip();
 }
 const madeAlt = () => swapTrip({ ...pinned.trip, legs: pinned.trip.alt.legs, arrive: pinned.trip.alt.arrive, alt: null });
@@ -193,12 +194,16 @@ function headline(p) {
   return step ? { now: step.now, when: step.when } : { now: 'You should be there', when: null };
 }
 
-// How the pinned trip compares with the other ways that don't need a run.
+// Whether the pinned trip is the quickest one there, or is beaten by one that
+// doesn't even leave earlier. Choosing to leave later is not worth a remark.
 function verdict(p) {
-  const rest = p.options.filter((o) => !o.legs[0].walk.run).map((o) => o.arrive);
+  const rest = p.options.filter((o) => !o.legs[0].walk.run);
   if (!rest.length || now() >= p.trip.arrive) return null;
-  const behind = Math.round((p.trip.arrive - Math.min(...rest)) / 60_000);
-  return behind > 0 ? h('span', { class: 'go-slower' }, `${behind} min slower than the best way`) : h('span', { class: 'go-best' }, 'Best way');
+  if (rest.every((o) => o.arrive >= p.trip.arrive)) return h('span', { class: 'go-best' }, 'Best way');
+  const better = rest.filter((o) => o.arrive < p.trip.arrive && o.legs[0].leave >= p.trip.legs[0].leave).sort((a, b) => a.arrive - b.arrive)[0];
+  if (!better) return null;
+  const by = Math.max(1, Math.round((p.trip.arrive - better.arrive) / 60_000));
+  return h('span', { class: 'go-slower' }, chips(better.legs), ` is ${by} min sooner`);
 }
 
 function renderSteps(p) {
@@ -230,18 +235,29 @@ function renderSteps(p) {
 const dot = (kind, label, onclick) => h('button', { class: `go-dot ${kind}`, 'aria-label': label, onclick }, h('span'));
 const chips = (legs) => h('span', { class: 'go-chips' }, legs.map(legBadge));
 
-// "4 min later" / "4 min sooner" than the pinned trip.
-function versus(o) {
-  const d = Math.round((o.arrive - pinned.trip.arrive) / 60_000);
-  return d === 0 ? 'same time' : `${Math.abs(d)} min ${d > 0 ? 'later' : 'sooner'}`;
+const sameTrip = (a, b) => a.option === b.option && sameLegs(a, b);
+
+function renderOption(o, best) {
+  const first = o.legs[0], mine = o === pinned.trip, gone = first.leave <= now();
+  return h('button', { class: 'go-way' + (mine ? ' mine' : ''), 'aria-current': mine ? 'true' : null, onclick: () => { if (!mine) swapTrip(o); } },
+    h('span', { class: 'go-way-leave' }, about(first, first.leave), !gone && h('small', null, inMins(first.leave))),
+    h('span', { class: 'go-way-what' }, h('span', { class: 'go-way-line' }, chips(o.legs), o === best && h('span', { class: 'go-best' }, 'Best way')),
+      h('small', null, first.board, first.walk.run && h('i', null, ' · ', icon('run'), 'if you run'))),
+    h('span', { class: 'go-way-end' }, clock(o.arrive), h('small', null, 'arrive')));
 }
 
-function renderOption(o) {
-  const first = o.legs[0];
-  return h('button', { class: 'go-way', onclick: () => swapTrip(o) },
-    chips(o.legs),
-    h('span', { class: 'go-way-what' }, `${about(first, first.leave)} from ${first.board}`, first.walk.run && h('i', null, icon('run'), 'if you run')),
-    h('span', { class: 'go-way-end' }, clock(o.arrive), h('small', null, versus(o))));
+// Before leaving: everything in the next hour, this trip included, in the
+// order it leaves. On the way: other ways to finish.
+function renderOptions(p) {
+  const head = (text) => h('div', { class: 'go-list-head' }, h('span', { class: 'go-label' }, text), h('button', { onclick: openPicker }, 'New trip'));
+  if (now() >= p.trip.arrive) return head('');
+  const waiting = p.trip.legs[0].leave > now();
+  const others = p.options.filter((o) => !sameTrip(o, p.trip) && (!waiting || o.legs[0].leave > now()));
+  if (!others.length) return head('');
+  const list = waiting ? [p.trip, ...others].sort((a, b) => a.legs[0].leave - b.legs[0].leave || a.arrive - b.arrive) : others;
+  const best = [p.trip, ...others].filter((o) => !o.legs[0].walk.run).sort((a, b) => a.arrive - b.arrive || b.legs[0].leave - a.legs[0].leave)[0];
+  const title = !waiting ? 'Other ways' : list.some((o) => mins(o.legs[0].leave) > 60) ? 'Next departures' : 'Leaving in the next hour';
+  return [head(title), list.map((o) => renderOption(o, best))];
 }
 
 function sheet(label, onclose, ...kids) {
@@ -280,10 +296,8 @@ function renderItinerary() {
     h('div', { class: 'go-now' }, h('b', null, head.now), head.when && h('span', null, head.when)),
     p.note && now() - p.note.at < NOTE_MS && h('p', { class: 'go-note', role: 'status' }, p.note.text),
     renderSteps(p),
-    p.options.length > 0 && now() < p.trip.arrive && [h('div', { class: 'go-label' }, 'Other ways'), p.options.map(renderOption)],
-    h('div', { class: 'go-foot' },
-      h('span', null, age > 90_000 && now() < p.trip.arrive ? `No signal. Times are from ${clock(p.at + skew)}.` : 'Stays here until you end it, up to a couple of hours.'),
-      h('button', { onclick: () => { openPicker(); } }, 'New trip')));
+    age > 90_000 && now() < p.trip.arrive && h('p', { class: 'go-status' }, `No signal. Times are from ${clock(p.at + skew)}.`),
+    renderOptions(p));
 }
 
 function renderBar() {
