@@ -27,6 +27,8 @@ otherwise it asks. The location itself never leaves the phone: it only sends wal
 
 - The ways to make each trip are listed by hand in `tripOptions` in `config.js`; `trips.js` finds the
   departures. There is no general routing.
+- "Best way" is the soonest arrival with each minute of walking counted as half a minute more (`WALK_COST` in
+  `trips.js`); the PATCO badges rank the same way. Durations are door to door.
 - A trip keeps its vehicles after they leave. Times keep updating; a later ride changes only if its
   connection breaks (late or canceled), if a sooner one opens up before the transfer, or if
   "Missed it" / "I made the …" is tapped.

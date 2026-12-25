@@ -82,6 +82,26 @@ test('"missed it" moves that ride to the next one', async () => {
   assert.deepEqual(r.trip.legs.map((l) => l.trip), ['bus1', '20260101:T 40']);
 });
 
+test('of two ways to the same train, the one with less walking is best', async () => {
+  // Lenny's case: the 2 leaves 5 minutes before the B but its stop is at the door.
+  const leaves = { 'school-2-sb': 5, 'school-bsl-sb': 9 };
+  const trips = createTrips({
+    services: config.services, firstWalk: config.firstWalk, detourExtraMs: 0,
+    tripOptions: { 'home>haddonfield': config.tripOptions['home>haddonfield'].filter((o) => o.id === '2' || o.id === 'B') },
+    runMin: (m) => Math.min(m, Math.max(2, Math.ceil(m / 2))), routeStopId: (svc, route, sid) => sid, detouredStops: () => [],
+    departures: async (svc) => {
+      const id = Object.keys(leaves).find((k) => config.services[k] === svc);
+      return [{ trip: id, route: svc.routes[0], t: at(leaves[id]), live: false }];
+    },
+    timeAtStop: async (svc, dep) => dep.t + 5 * MIN,
+    reroutes: async () => ({}), bClosedNow: async () => false, localMidnight: () => 0, realtime: async () => null,
+    patco: { departuresAt: async () => [{ trip: '20260101:T', route: 'PATCO', t: at(20) }], timeAt: (d) => d.t + 18 * MIN, stopName: (id) => id },
+  });
+  const { options } = await trips.plan({ key: 'home>haddonfield', walks: {} });
+  assert.equal(options[0].arrive, options[1].arrive);
+  assert.deepEqual(options.map((o) => o.option), ['2', 'B']);
+});
+
 test('rejects malformed trips', () => {
   const t = setup();
   const q = (o) => t.parseQuery(new URLSearchParams(o));

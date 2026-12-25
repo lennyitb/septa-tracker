@@ -11,6 +11,12 @@ const WINDOW = 60 * MIN;  // list every departure this far ahead
 const MAX_OPTIONS = 40;
 const TOO_LATE = 60 * MIN; // past the window, options this much slower than the best aren't listed
 
+// Ways are ranked by when they arrive, with each minute on foot counting as
+// half a minute more: a bus at the door beats a train that is a long walk away
+// unless the train is clearly sooner.
+const WALK_COST = 0.5;
+const effort = (arrive, walkMin) => arrive + walkMin * WALK_COST * MIN;
+
 function createTrips(ctx) {
   const { services, tripOptions, firstWalk, runMin, routeStopId, detouredStops, detourExtraMs, patco } = ctx;
 
@@ -98,9 +104,15 @@ function createTrips(ctx) {
     return out;
   }
 
-  const itinerary = (opt, legs) => ({
-    option: opt.id, legs, end: { min: opt.end.min }, arrive: legs[legs.length - 1].arrive + opt.end.min * MIN,
-  });
+  const footMin = (w) => (w.run ? w.runMin : w.min);
+  function itinerary(opt, legs) {
+    const arrive = legs[legs.length - 1].arrive + opt.end.min * MIN;
+    return {
+      option: opt.id, legs, end: { min: opt.end.min }, arrive,
+      start: legs[0].leave - footMin(legs[0].walk) * MIN, // out the door
+      score: effort(arrive, opt.end.min + legs.reduce((sum, l) => sum + footMin(l.walk), 0)),
+    };
+  }
 
   // The same trip with running allowed at the transfers after leg i, when
   // that gets there sooner.
@@ -113,7 +125,7 @@ function createTrips(ctx) {
     return at <= arrive - MIN ? { legs: alt, arrive: at } : null;
   }
 
-  const sooner = (a, b) => a.arrive - b.arrive || b.legs[0].leave - a.legs[0].leave;
+  const better = (a, b) => a.score - b.score || b.start - a.start;
 
   // Every departure of an option in the next hour, or just its next one when
   // there are none. Of several rides that make the same connection, only the
@@ -134,13 +146,13 @@ function createTrips(ctx) {
     return [...out.values()];
   }
 
-  // The best way first (soonest there without running), then the rest in the
+  // The best way first (see WALK_COST; never one that needs a run), then the rest in the
   // order they leave.
   async function waysNow(s, key) {
     const night = await ctx.bClosedNow();
     const lists = await Promise.all(tripOptions[key].filter((o) => !o.night || night).map((o) => departuresOf(s, o)));
     const all = lists.flat();
-    const best = all.slice().sort((a, b) => a.legs[0].walk.run - b.legs[0].walk.run || sooner(a, b))[0];
+    const best = all.slice().sort((a, b) => a.legs[0].walk.run - b.legs[0].walk.run || better(a, b))[0];
     if (!best) return [];
     const rest = all.filter((x) => x !== best && (x.legs[0].leave <= s.now + WINDOW || x.arrive <= best.arrive + TOO_LATE))
       .sort((a, b) => a.legs[0].leave - b.legs[0].leave || a.arrive - b.arrive);
@@ -193,7 +205,7 @@ function createTrips(ctx) {
       if (!rest) continue;
       out.push(itinerary(o, [first, ...rest]));
     }
-    return out.sort(sooner);
+    return out.sort(better);
   }
 
   async function follow({ key, option, legs: known, walks, miss }) {
@@ -295,4 +307,4 @@ function createTrips(ctx) {
   return { plan, follow, parseQuery, firstServices };
 }
 
-module.exports = { createTrips };
+module.exports = { createTrips, effort };

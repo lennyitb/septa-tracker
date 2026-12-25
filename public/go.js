@@ -145,7 +145,7 @@ function swapTrip(trip) {
   tripEl.querySelector('.go-sheet')?.scrollTo(0, 0);
   followTrip();
 }
-const madeAlt = () => swapTrip({ ...pinned.trip, legs: pinned.trip.alt.legs, arrive: pinned.trip.alt.arrive, alt: null });
+const madeAlt = () => swapTrip({ ...pinned.trip, legs: pinned.trip.alt.legs, arrive: pinned.trip.alt.arrive, score: null, alt: null });
 
 // ---- steps ---------------------------------------------------------------
 
@@ -194,16 +194,22 @@ function headline(p) {
   return step ? { now: step.now, when: step.when } : { now: 'You should be there', when: null };
 }
 
-// Whether the pinned trip is the quickest one there, or is beaten by one that
-// doesn't even leave earlier. Choosing to leave later is not worth a remark.
+// Lower is better: arrival time plus something for the walking (trips.js).
+const score = (o) => o.score ?? o.arrive;
+const footMin = (l) => (l.walk.run ? l.walk.runMin : l.walk.min);
+const outTheDoor = (o) => o.legs[0].leave - footMin(o.legs[0]) * 60_000;
+// The best of the ways that don't start with a run.
+const bestWay = (list) => list.filter((o) => !o.legs[0].walk.run).sort((a, b) => score(a) - score(b) || outTheDoor(b) - outTheDoor(a))[0];
+
+// Whether the pinned trip is the best way, or is beaten by one that doesn't
+// even leave earlier. Choosing to leave later is not worth a remark.
 function verdict(p) {
-  const rest = p.options.filter((o) => !o.legs[0].walk.run);
-  if (!rest.length || now() >= p.trip.arrive) return null;
-  if (rest.every((o) => o.arrive >= p.trip.arrive)) return h('span', { class: 'go-best' }, 'Best way');
-  const better = rest.filter((o) => o.arrive < p.trip.arrive && o.legs[0].leave >= p.trip.legs[0].leave).sort((a, b) => a.arrive - b.arrive)[0];
-  if (!better) return null;
-  const by = Math.max(1, Math.round((p.trip.arrive - better.arrive) / 60_000));
-  return h('span', { class: 'go-slower' }, chips(better.legs), ` is ${by} min sooner`);
+  const best = bestWay([p.trip, ...p.options]);
+  if (!best || p.options.length === 0 || now() >= p.trip.arrive) return null;
+  if (best === p.trip) return h('span', { class: 'go-best' }, 'Best way');
+  const by = Math.round((p.trip.arrive - best.arrive) / 60_000);
+  if (by < 1 || outTheDoor(best) < outTheDoor(p.trip)) return null;
+  return h('span', { class: 'go-slower' }, chips(best.legs), ` is ${by} min sooner`);
 }
 
 function renderSteps(p) {
@@ -246,12 +252,14 @@ function renderOption(o, best) {
   return h('button', { class: 'go-way' + (mine ? ' mine' : ''), 'aria-current': mine ? 'true' : null, onclick: () => { if (!mine) swapTrip(o); } },
     h('span', { class: 'go-way-line' },
       h('span', { class: 'go-way-leave' }, about(first, first.leave)),
-      h('span', { class: 'go-way-what' }, chips(o.legs), o === best && h('span', { class: 'go-best' }, 'Best way'), first.walk.run && h('i', null, icon('run'), 'if you run')),
+      h('span', { class: 'go-way-what' }, chips(o.legs),
+        !gone && h('i', null, icon(first.walk.run ? 'run' : 'walk'), first.walk.run ? 'if you run' : `${first.walk.min}m`),
+        o === best && h('span', { class: 'go-best' }, 'Best way')),
       h('b', null, clock(o.arrive))),
     h('span', { class: 'go-way-line sub' },
       h('span', { class: 'go-way-leave' }, gone ? '' : inMins(first.leave)),
       h('span', { class: 'go-way-what' }, first.board),
-      h('span', null, `arrive • ${Math.round((o.arrive - first.leave) / 60_000)}m duration`)));
+      h('span', null, `arrive • ${Math.round((o.arrive - outTheDoor(o)) / 60_000)}m duration`)));
 }
 
 // Before leaving: everything in the next hour, this trip included, in the
@@ -263,7 +271,7 @@ function renderOptions(p) {
   const others = p.options.filter((o) => !sameTrip(o, p.trip) && (!waiting || o.legs[0].leave > now()));
   if (!others.length) return head('');
   const list = waiting ? [p.trip, ...others].sort((a, b) => a.legs[0].leave - b.legs[0].leave || a.arrive - b.arrive) : others;
-  const best = [p.trip, ...others].filter((o) => !o.legs[0].walk.run).sort((a, b) => a.arrive - b.arrive || b.legs[0].leave - a.legs[0].leave)[0];
+  const best = bestWay([p.trip, ...others]);
   const title = !waiting ? 'Other ways' : list.some((o) => mins(o.legs[0].leave) > 60) ? 'Next departures' : 'Leaving in the next hour';
   return [head(title), list.map((o) => renderOption(o, best))];
 }
