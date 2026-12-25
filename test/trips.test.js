@@ -131,6 +131,19 @@ test('on the B, both the 43 and the walk stay on offer', async () => {
   assert.deepEqual(bus.options.map((o) => o.option), ['B']);
 });
 
+test('puts the 43 and the walk side by side for the same B', async () => {
+  const trips = board('home>temple', { 'school-43-eb': [4], 'school-bsl-nb': [9] }, { ride: { 'school-43-eb': 2 } });
+  const best = (await trips.plan({ key: 'home>temple', walks: {} })).options[0];
+  assert.equal(best.option, 'B');
+  assert.equal(best.swap.kind, 'to');
+  assert.deepEqual(best.swap.trip.legs.map((l) => l.trip), ['school-43-eb.4', 'school-bsl-nb.9']);
+  const legs = best.swap.trip.legs.map((l) => ({ ...l, walk: l.walk.min }));
+  const r = await trips.follow(trips.parseQuery(new URLSearchParams({ from: 'home', to: 'temple', option: '43B', legs: JSON.stringify(legs) })));
+  assert.equal(r.trip.swap.trip.option, 'B');
+  assert.equal(r.trip.swap.trip.legs[0].trip, 'school-bsl-nb.9');
+  assert.equal(r.trip.swap.late, false);
+});
+
 test('rejects malformed trips', () => {
   const t = setup();
   const q = (o) => t.parseQuery(new URLSearchParams(o));

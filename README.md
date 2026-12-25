@@ -30,7 +30,8 @@ otherwise it asks. The location itself never leaves the phone: it only sends wal
 - "Best way" is the soonest arrival with each minute of walking counted as half a minute more (`WALK_COST` in
   `trips.js`); the PATCO badges rank the same way. Durations are door to door.
   Each change of vehicle counts as 3 minutes.
-- The 43 between home and the B is offered next to walking it, unless it gets there over 10 minutes later.
+- The 43 between home and the B is offered next to walking it, unless it gets there over 10 minutes later. A trip
+  shows the two side by side for the same B train.
 - A trip keeps its vehicles after they leave. Times keep updating; a later ride changes only if its
   connection breaks (late or canceled), if a sooner one opens up before the transfer, or if
   "Missed it" / "I made the …" is tapped.
