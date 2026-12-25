@@ -304,15 +304,15 @@ function renderSwap(p) {
   const pick = (t) => { if (t !== p.trip) swapTrip({ ...t, swap: { ...p.trip.swap, trip: { ...p.trip, swap: null, alt: null } } }); };
   const row = (t, lead, title, sub, time, note, off) => h('button', { class: 'go-swap-row' + (t === p.trip ? ' mine' : ''), 'aria-pressed': String(t === p.trip), disabled: off ? '' : null, onclick: () => pick(t) },
     h('span', { class: 'go-swap-lead' }, lead),
-    h('span', { class: 'go-swap-what' }, title, h('small', null, sub)),
+    h('span', { class: 'go-swap-what' }, title, sub && h('small', null, sub)),
     h('span', { class: 'go-swap-time' }, time, h('small', null, note)));
   const rideMin = Math.max(1, Math.round((l43.arrive - l43.leave) / 60_000));
   const box = (title, ...rows) => h('div', { class: 'go-swap' }, h('div', { class: 'go-label' }, title, ' ', routeBadge('B', b.color)), rows);
   if (!to) {
     const wait = Math.max(0, Math.round((l43.leave - Math.max(b.arrive, now())) / 60_000));
     return box('Home from the',
-      row(foot, icon('walk'), `${foot.end.min} min walk`, 'no wait', clock(foot.arrive), 'home'),
-      row(bus, legBadge(l43), `${rideMin} min ride, ${bus.end.min} min walk`, `${wait} min wait · leaves ${about(l43, l43.leave)}`, clock(bus.arrive), 'home'));
+      row(foot, icon('walk'), `${foot.end.min} min walk`, null, clock(foot.arrive), 'home'),
+      row(bus, legBadge(l43), `${wait} min wait · leaves ${about(l43, l43.leave)}`, `${Math.max(1, Math.round((bus.arrive - l43.leave) / 60_000))} minute journey`, clock(bus.arrive), 'home'));
   }
   // Both rows in the same terms: the wait once walking is taken off, and the
   // latest time out the door.
