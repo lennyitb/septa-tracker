@@ -103,7 +103,7 @@ async function startTrip(to) {
 function tripQuery({ from, to, walks }, more = {}) {
   return new URLSearchParams({ from, to, walks: Object.entries(walks).map((x) => x.join(':')).join(','), ...more });
 }
-const sameLegs = (a, b) => a.legs.every((l, i) => l.trip === b.legs[i]?.trip);
+const sameLegs = (a, b) => a.legs.length === b.legs.length && a.legs.every((l, i) => l.trip === b.legs[i]?.trip);
 const altFrom = (trip) => trip.legs.findIndex((l, i) => l.trip !== trip.alt?.legs[i]?.trip);
 
 async function followTrip(miss) {

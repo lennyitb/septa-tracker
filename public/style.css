@@ -273,3 +273,4 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .go-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 8px; }
 .go-list-head .go-label { margin: 0; }
 #trip .go-list-head button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--text); font-size: 15px; font-weight: 600; }
+.go-steps ol:has(li:nth-child(10)) { padding-left: 26px; } /* room for two-digit numbers */

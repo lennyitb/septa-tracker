@@ -299,6 +299,10 @@ services['cc-owl-nb'] = {
   anchor: '5229',
   window: [['5229', 'Broad & Locust'], ['15941', 'Broad & Walnut'], ['10266', 'Market & 15th'], ['17265', 'Broad & Spring Garden']],
 };
+services['broad-43-wb'] = {
+  ...services['school-43-wb'], stopName: 'Spring Garden & Broad', anchor: '689',
+  window: [['689', 'Spring Garden & Broad'], ['22048', 'Spring Garden & 15th'], ['22049', 'Spring Garden & 16th'], ['20412', 'Spring Garden & 17th']],
+};
 
 // The areas a trip can start or end in. The phone checks its location against
 // these; when circles overlap, the relatively closest center wins.
@@ -313,7 +317,7 @@ const places = [
 const boardAt = {
   'school-2-nb': [39.962702, -75.164623], 'school-bsl-nb': [39.962374, -75.161388],
   'school-2-sb': [39.963223, -75.166334], 'school-bsl-sb': [39.962392, -75.161471],
-  'school-33-sb': [39.963604, -75.169450],
+  'school-33-sb': [39.963604, -75.169450], 'school-43-eb': [39.962937, -75.166406],
   'school-owl-nb': [39.961990, -75.161366], 'school-owl-sb': [39.962579, -75.161494],
   'home-2-sb': [39.980966, -75.162429], 'home-bsl-sb': [39.978672, -75.157925], 'home-broad-sb': [39.980305, -75.157647],
   'temple-owl-sb': [39.978761, -75.157972],
@@ -329,7 +333,7 @@ services['temple-owl-sb'] = {
 // used when the phone's location isn't. The walks at home and in Haddonfield
 // match patcoPlan / fromPatcoPlan.
 const firstWalk = {
-  'school-2-nb': 2, 'school-bsl-nb': 7, 'school-2-sb': 1, 'school-bsl-sb': 7, 'school-33-sb': 5, 'school-owl-nb': 7, 'school-owl-sb': 7,
+  'school-2-nb': 2, 'school-bsl-nb': 7, 'school-2-sb': 1, 'school-bsl-sb': 7, 'school-33-sb': 5, 'school-43-eb': 1, 'school-owl-nb': 7, 'school-owl-sb': 7,
   'home-2-sb': 7, 'home-bsl-sb': 4, 'home-broad-sb': 2, 'temple-owl-sb': 4,
   'cc-2-nb': 3, 'cc-bsl-nb': 2, 'cc-33-nb': 14, 'cc-owl-nb': 2, 'cc-patco-eb': 3, 'hf-patco-wb': patcoPlan.destWalkMin,
 };
@@ -355,22 +359,32 @@ const owlOut = ride('cc-patco-eb', '4', 'Haddonfield', { board: '14', transfer: 
 const owlIn = (off, offName) => ride('cc-owl-nb', off, offName, { transfer: { min: 4, note: 'Walk 1 block East down Locust St' } });
 const hfWalk = last(patcoPlan.destWalkMin);
 
+// The 43 along Spring Garden St instead of the walk between home and the B.
+// `spares` names the way that walks it: the 43 is listed only when it doesn't
+// get there much later than that.
+const BY_43 = { spares: 'B' };
+const to43 = (leg) => [ride('school-43-eb', '681', 'Spring Garden & Broad'), { ...leg, transfer: { min: 2, note: null } }];
+const from43 = (leg) => [leg, ride('broad-43-wb', '20412', 'Spring Garden & 17th', { transfer: { min: 2, note: null } })];
+
 // Every way to make each trip. `night` ones count only while the B is closed.
 const tripOptions = {
   'home>temple': [
     { id: '2', legs: [ride('school-2-nb', '3047', '16th & Montgomery')], end: last(5) },
     { id: 'B', legs: [ride('school-bsl-nb', '32148', 'Cecil B. Moore')], end: last(4) },
+    { id: '43B', ...BY_43, legs: to43(ride('school-bsl-nb', '32148', 'Cecil B. Moore')), end: last(4) },
     { id: 'OWL', night: true, legs: [ride('school-owl-nb', '17277', 'Broad & Cecil B Moore')], end: last(4) },
   ],
   'temple>home': [
     { id: '2', legs: [ride('home-2-sb', '33', '17th & Spring Garden')], end: last(1) },
     { id: 'B', legs: [ride('home-bsl-sb', '1279', 'Broad-Spring Garden')], end: last(7) },
+    { id: 'B43', ...BY_43, legs: from43(ride('home-bsl-sb', '1279', 'Broad-Spring Garden')), end: last(1) },
     { id: '4/16', legs: [ride('home-broad-sb', '17168', 'Broad & Spring Garden')], end: last(7) },
     { id: 'OWL', night: true, legs: [ride('temple-owl-sb', '17168', 'Broad & Spring Garden')], end: last(7) },
   ],
   'home>center': [
     { id: '2', legs: [toCenter[2]('school-2-sb')], end: last(0) },
     { id: 'B', legs: [toCenter.B('school-bsl-sb')], end: last(0) },
+    { id: '43B', ...BY_43, legs: to43(toCenter.B('school-bsl-sb')), end: last(0) },
     { id: 'OWL', night: true, legs: [toCenter.OWL('school-owl-sb')], end: last(0) },
   ],
   'temple>center': [
@@ -381,6 +395,7 @@ const tripOptions = {
   'center>home': [
     { id: '2', legs: [ride('cc-2-nb', '13188', '16th & Spring Garden')], end: last(2) },
     { id: 'B', legs: [ride('cc-bsl-nb', '32143', 'Broad-Spring Garden')], end: last(7) },
+    { id: 'B43', ...BY_43, legs: from43(ride('cc-bsl-nb', '32143', 'Broad-Spring Garden')), end: last(1) },
     { id: '33', legs: [ride('cc-33-nb', '14920', '20th & Spring Garden')], end: last(7) },
     { id: 'OWL', night: true, legs: [ride('cc-owl-nb', '17265', 'Broad & Spring Garden')], end: last(7) },
   ],
@@ -394,6 +409,7 @@ const tripOptions = {
   'home>haddonfield': [
     { id: '2', legs: [toCenter[2]('school-2-sb'), patcoOut('school-2-sb')], end: hfWalk },
     { id: 'B', legs: [toCenter.B('school-bsl-sb'), patcoOut('school-bsl-sb')], end: hfWalk },
+    { id: '43B', ...BY_43, legs: [...to43(toCenter.B('school-bsl-sb')), patcoOut('school-bsl-sb')], end: hfWalk },
     { id: '33', legs: [ride('school-33-sb', '18457', 'Market & 8th'), patcoOut('school-33-sb')], end: hfWalk },
     { id: 'OWL', night: true, legs: [toCenter.OWL('school-owl-sb'), owlOut], end: hfWalk },
   ],
@@ -405,6 +421,7 @@ const tripOptions = {
   'haddonfield>home': [
     { id: '2', legs: [patcoIn('cc-2-nb'), offPatco('cc-2-nb', ride('cc-2-nb', '13188', '16th & Spring Garden'))], end: last(2) },
     { id: 'B', legs: [patcoIn('cc-bsl-nb'), offPatco('cc-bsl-nb', ride('cc-bsl-nb', '32143', 'Broad-Spring Garden'))], end: last(7) },
+    { id: 'B43', ...BY_43, legs: [patcoIn('cc-bsl-nb'), ...from43(offPatco('cc-bsl-nb', ride('cc-bsl-nb', '32143', 'Broad-Spring Garden')))], end: last(1) },
     { id: '33', legs: [patcoIn('cc-33-nb'), offPatco('cc-33-nb', ride('cc-33-nb', '14920', '20th & Spring Garden'))], end: last(7) },
     { id: 'OWL', night: true, legs: [ride('hf-patco-wb', '14', null), owlIn('17265', 'Broad & Spring Garden')], end: last(7) },
   ],

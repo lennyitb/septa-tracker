@@ -13,9 +13,12 @@ const TOO_LATE = 60 * MIN; // past the window, options this much slower than the
 
 // Ways are ranked by when they arrive, with each minute on foot counting as
 // half a minute more: a bus at the door beats a train that is a long walk away
-// unless the train is clearly sooner.
+// unless the train is clearly sooner. Each change of vehicle costs a little too.
 const WALK_COST = 0.5;
-const effort = (arrive, walkMin) => arrive + walkMin * WALK_COST * MIN;
+const CHANGE_COST = 3;
+const effort = (arrive, walkMin, changes = 0) => arrive + (walkMin * WALK_COST + changes * CHANGE_COST) * MIN;
+// A ride taken only to spare a walk is listed up to this much later than walking.
+const SPARE_LIMIT = 10 * MIN;
 
 function createTrips(ctx) {
   const { services, tripOptions, firstWalk, runMin, routeStopId, detouredStops, detourExtraMs, patco } = ctx;
@@ -110,7 +113,7 @@ function createTrips(ctx) {
     return {
       option: opt.id, legs, end: { min: opt.end.min }, arrive,
       start: legs[0].leave - footMin(legs[0].walk) * MIN, // out the door
-      score: effort(arrive, opt.end.min + legs.reduce((sum, l) => sum + footMin(l.walk), 0)),
+      score: effort(arrive, opt.end.min + legs.reduce((sum, l) => sum + footMin(l.walk), 0), legs.length - 1),
     };
   }
 
@@ -146,12 +149,17 @@ function createTrips(ctx) {
     return [...out.values()];
   }
 
+  // Whether walking, leaving no earlier, gets there well before x does.
+  const tooSlow = (x, walking) => walking.some((o) => o.start >= x.start && o.arrive < x.arrive - SPARE_LIMIT);
+
   // The best way first (see WALK_COST; never one that needs a run), then the rest in the
   // order they leave.
   async function waysNow(s, key) {
     const night = await ctx.bClosedNow();
     const lists = await Promise.all(tripOptions[key].filter((o) => !o.night || night).map((o) => departuresOf(s, o)));
-    const all = lists.flat();
+    const everything = lists.flat();
+    const spares = (x) => tripOptions[key].find((o) => o.id === x.option).spares;
+    const all = everything.filter((x) => !spares(x) || !tooSlow(x, everything.filter((o) => o.option === spares(x))));
     const best = all.slice().sort((a, b) => a.legs[0].walk.run - b.legs[0].walk.run || better(a, b))[0];
     if (!best) return [];
     const rest = all.filter((x) => x !== best && (x.legs[0].leave <= s.now + WINDOW || x.arrive <= best.arrive + TOO_LATE))
@@ -185,27 +193,39 @@ function createTrips(ctx) {
     return out;
   }
 
-  // Other ways to finish once the first ride has left: same vehicle, but
-  // getting off somewhere else (PATCO to the 2, the B or the 33).
+  // Other ways to finish from the ride she is on or has just left: the same
+  // vehicles so far, then maybe getting off somewhere else (PATCO to the 2, the
+  // B or the 33) or going on differently from the same stop (the 43 or a walk).
   async function otherWays(s, key, opt, legs) {
     const out = [];
-    if (legs[0].arrive <= s.now) return out; // already off it
     const night = await ctx.bClosedNow();
+    const k = legs.filter((l) => l.leave <= s.now).length - 1; // the latest ride boarded
+    const on = legs[k], off = on.arrive <= s.now;
     for (const o of tripOptions[key]) {
-      if (o === opt || (o.night && !night) || o.legs[0].service !== opt.legs[0].service) continue;
-      const dep = { trip: legs[0].trip, route: legs[0].route, live: legs[0].live, t: legs[0].leave, dest: legs[0].dest };
-      if (services[o.legs[0].service].source === 'patco') {
-        const d = dep.trip.split(':')[0];
-        dep.base = ctx.localMidnight(+d.slice(0, 4), +d.slice(4, 6), +d.slice(6, 8));
+      if (o === opt || (o.night && !night) || o.legs.length <= k) continue;
+      if (!o.legs.slice(0, k + 1).every((l, i) => l.service === opt.legs[i].service && (i === k || l.off === opt.legs[i].off))) continue;
+      let ride = on;
+      if (o.legs[k].off !== opt.legs[k].off) {
+        if (off) continue;
+        const dep = { trip: on.trip, route: on.route, live: on.live, t: on.leave, dest: on.dest };
+        if (services[o.legs[k].service].source === 'patco') {
+          const d = dep.trip.split(':')[0];
+          dep.base = ctx.localMidnight(+d.slice(0, 4), +d.slice(4, 6), +d.slice(6, 8));
+        }
+        ride = await rideOn(s, o, k, dep, s.now);
+        if (!ride || ride.arrive <= s.now) continue;
+        ride.walk = on.walk;
       }
-      const first = await rideOn(s, o, 0, dep, s.now);
-      if (!first || first.arrive <= s.now) continue;
-      first.walk = legs[0].walk;
-      const rest = await chain(s, o, 1, first.arrive);
-      if (!rest) continue;
-      out.push(itinerary(o, [first, ...rest]));
+      // Walking from here is no news once she has been off for a few minutes.
+      if (o.legs.length === k + 1 && s.now > ride.arrive + 3 * MIN) continue;
+      const rest = await chain(s, o, k + 1, ride.arrive);
+      if (rest) out.push(itinerary(o, [...legs.slice(0, k), ride, ...rest]));
     }
-    return out.sort(better);
+    const walkOnly = itinerary(opt, legs);
+    return out.filter((x) => {
+      const by = tripOptions[key].find((o) => o.id === x.option).spares;
+      return !by || !tooSlow(x, [walkOnly, ...out].filter((o) => o.option === by));
+    }).sort(better);
   }
 
   async function follow({ key, option, legs: known, walks, miss }) {
@@ -254,7 +274,7 @@ function createTrips(ctx) {
     // Between two rides the choice is about the next one, which starts at the last arrival.
     if (cur > 0 && legs[cur].leave > s.now) cur -= 1;
     out.alt = await runAlt(s, opt, legs, cur, out.arrive);
-    const others = legs[0].leave > s.now ? (await waysNow(s, key)).filter((x) => x.legs.some((l, i) => l.trip !== legs[i].trip) || x.option !== out.option)
+    const others = legs[0].leave > s.now ? (await waysNow(s, key)).filter((x) => x.legs.some((l, i) => l.trip !== legs[i]?.trip) || x.option !== out.option)
       : await otherWays(s, key, opt, legs);
     return { now: s.now, trip: out, notes, options: others };
   }
