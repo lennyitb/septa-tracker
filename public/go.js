@@ -103,7 +103,7 @@ async function startTrip(to) {
 function tripQuery({ from, to, walks }, more = {}) {
   return new URLSearchParams({ from, to, walks: Object.entries(walks).map((x) => x.join(':')).join(','), ...more });
 }
-const sameLegs = (a, b) => a.legs.every((l, i) => l.trip === b.legs[i]?.trip);
+const sameLegs = (a, b) => a.legs.length === b.legs.length && a.legs.every((l, i) => l.trip === b.legs[i]?.trip);
 const altFrom = (trip) => trip.legs.findIndex((l, i) => l.trip !== trip.alt?.legs[i]?.trip);
 
 async function followTrip(miss) {
@@ -132,7 +132,7 @@ async function followTrip(miss) {
 function noteText(notes, trip) {
   const n = notes[0];
   const broken = trip.legs.find((l) => l.broken);
-  const text = broken ? `Couldn’t find another ${theRoute(broken).replace(/^the /, '')} for this. Check the other ways below.`
+  const text = broken ? `Couldn’t find another ${theRoute(broken).replace(/^the /, '')} for this. Other ways are below.`
     : n?.why === 'late' ? `Running late, so your connection is now the ${clock(n.leave)} ${n.route}.`
       : n?.why === 'canceled' ? `That one was canceled. This now uses the ${clock(n.leave)} ${n.route}.`
         : n?.why === 'sooner' ? `You can make a sooner connection now: the ${clock(n.leave)} ${n.route}.`
@@ -145,7 +145,7 @@ function swapTrip(trip) {
   tripEl.querySelector('.go-sheet')?.scrollTo(0, 0);
   followTrip();
 }
-const madeAlt = () => swapTrip({ ...pinned.trip, legs: pinned.trip.alt.legs, arrive: pinned.trip.alt.arrive, alt: null });
+const madeAlt = () => swapTrip({ ...pinned.trip, legs: pinned.trip.alt.legs, arrive: pinned.trip.alt.arrive, score: null, alt: null, swap: null });
 
 // ---- steps ---------------------------------------------------------------
 
@@ -158,13 +158,22 @@ const inMins = (t) => (mins(t) < 1 ? 'now' : mins(t) >= 60 ? `at ${clock(t)}` : 
 const legBadge = (l) => routeBadge(l.routeLabel === 'OWL' ? 'OWL' : l.route, l.color);
 // Stations are signed for the line (B), whichever train is next; only the
 // train itself is a B1 or B2.
-const stopBadge = (l) => (/^B[12]$/.test(l.route) ? routeBadge('B', l.color) : legBadge(l));
+const stopBadge = (l) => (isB(l) ? routeBadge('B', l.color) : legBadge(l));
 const goTo = (l) => ['Go to ', stopBadge(l), ' ', l.board];
 // Minutes left to stand around once the walk is taken off.
 const slack = (l, walkMin) => mins(l.leave) - walkMin;
 
+// "in 9 min · 8:12p"
+const countdown = (l) => (mins(l.leave) >= 60 ? `at ${about(l, l.leave)}` : `${inMins(l.leave)} · ${about(l, l.leave)}`);
+const isB = (l) => /^B[12]$/.test(l.route);
+// On the 43 to the B, it's the B that matters: when that leaves.
+function nextB(trip, i) {
+  const b = trip.legs[i + 1];
+  return trip.legs[i].route === '43' && b && isB(b) ? [legBadge(b), ` leaves ${countdown(b)}`] : null;
+}
+
 // One entry per step. `until` is when it's over; `now` is the headline while
-// it's the current one, and `when` is the smaller line under that.
+// it's the current one, with `when` and `more` in smaller lines under that.
 function stepsOf(trip, to) {
   const out = [];
   trip.legs.forEach((l, i) => {
@@ -176,10 +185,11 @@ function stepsOf(trip, to) {
       of: i, until: l.leave, label: goTo(l), sub: before ? w.note : l.usualBoard && `Detour stop, usually ${l.usualBoard}`,
       times: [[icon(w.run ? 'run' : 'walk'), `${walkMin} min`], ...(now() < l.leave ? [[icon('wait'), `${spare} min`]] : [])],
       now: goTo(l),
-      when: spare > 0 && walkMin > 0 ? `${spare} min wait less walking time · leaves ${about(l, l.leave)}` : `Leaves ${inMins(l.leave)}${w.run ? ', if you run' : ''}`,
+      when: `Leaves ${countdown(l)}${w.run ? ', if you run' : ''}`,
+      more: nextB(trip, i) || (spare > 0 && walkMin > 0 ? `${spare} min wait less walking time` : null),
     });
     out.push({ of: i, leg: i, until: l.leave, label: [legBadge(l), ' leaves'], sub: [`${l.label} to ${l.dest || l.towards}`, l.live && ' · live'], live: l.live, times: about(l, l.leave) });
-    out.push({ of: i, until: l.arrive, label: `Get off at ${l.off}`, sub: l.usualOff && `Detour stop, usually ${l.usualOff}`, times: about(l, l.arrive), now: [legBadge(l), ` Get off at ${l.off}`], when: `${about(l, l.arrive)}${mins(l.arrive) < 60 ? `, ${inMins(l.arrive)}` : ''}` });
+    out.push({ of: i, until: l.arrive, label: `Get off at ${l.off}`, sub: l.usualOff && `Detour stop, usually ${l.usualOff}`, times: about(l, l.arrive), now: [legBadge(l), ` Get off at ${l.off}`], when: `${about(l, l.arrive)}${mins(l.arrive) < 60 ? `, ${inMins(l.arrive)}` : ''}`, more: nextB(trip, i) });
   });
   if (trip.end.min) {
     const where = to === 'home' ? 'Go home' : `Go to ${placeName[to]}`;
@@ -191,19 +201,25 @@ function stepsOf(trip, to) {
 // The current step in a line, with its timing under it.
 function headline(p) {
   const step = stepsOf(p.trip, p.to).find((s) => s.until > now());
-  return step ? { now: step.now, when: step.when } : { now: 'You should be there', when: null };
+  return step ? { now: step.now, when: step.when, more: step.more } : { now: 'You should be there', when: null };
 }
 
-// Whether the pinned trip is the quickest one there, or is beaten by one that
-// doesn't even leave earlier. Choosing to leave later is not worth a remark.
+// Lower is better: arrival time plus something for the walking (trips.js).
+const score = (o) => o.score ?? o.arrive;
+const footMin = (l) => (l.walk.run ? l.walk.runMin : l.walk.min);
+const outTheDoor = (o) => o.legs[0].leave - footMin(o.legs[0]) * 60_000;
+// The best of the ways that don't start with a run.
+const bestWay = (list) => list.filter((o) => !o.legs[0].walk.run).sort((a, b) => score(a) - score(b) || outTheDoor(b) - outTheDoor(a))[0];
+
+// Whether the pinned trip is the best way, or is beaten by one that doesn't
+// even leave earlier. Choosing to leave later is not worth a remark.
 function verdict(p) {
-  const rest = p.options.filter((o) => !o.legs[0].walk.run);
-  if (!rest.length || now() >= p.trip.arrive) return null;
-  if (rest.every((o) => o.arrive >= p.trip.arrive)) return h('span', { class: 'go-best' }, 'Best way');
-  const better = rest.filter((o) => o.arrive < p.trip.arrive && o.legs[0].leave >= p.trip.legs[0].leave).sort((a, b) => a.arrive - b.arrive)[0];
-  if (!better) return null;
-  const by = Math.max(1, Math.round((p.trip.arrive - better.arrive) / 60_000));
-  return h('span', { class: 'go-slower' }, chips(better.legs), ` is ${by} min sooner`);
+  const best = bestWay([p.trip, ...p.options]);
+  if (!best || p.options.length === 0 || now() >= p.trip.arrive) return null;
+  if (best === p.trip) return h('span', { class: 'go-best' }, 'Best way');
+  const by = Math.round((p.trip.arrive - best.arrive) / 60_000);
+  if (by < 1 || outTheDoor(best) < outTheDoor(p.trip)) return null;
+  return h('span', { class: 'go-slower' }, chips(best.legs), ` is ${by} min sooner`);
 }
 
 function renderSteps(p) {
@@ -246,12 +262,14 @@ function renderOption(o, best) {
   return h('button', { class: 'go-way' + (mine ? ' mine' : ''), 'aria-current': mine ? 'true' : null, onclick: () => { if (!mine) swapTrip(o); } },
     h('span', { class: 'go-way-line' },
       h('span', { class: 'go-way-leave' }, about(first, first.leave)),
-      h('span', { class: 'go-way-what' }, chips(o.legs), o === best && h('span', { class: 'go-best' }, 'Best way'), first.walk.run && h('i', null, icon('run'), 'if you run')),
+      h('span', { class: 'go-way-what' }, chips(o.legs),
+        !gone && h('i', null, icon(first.walk.run ? 'run' : 'walk'), first.walk.run ? 'if you run' : `${first.walk.min}m`),
+        o === best && h('span', { class: 'go-best' }, 'Best way')),
       h('b', null, clock(o.arrive))),
     h('span', { class: 'go-way-line sub' },
       h('span', { class: 'go-way-leave' }, gone ? '' : inMins(first.leave)),
-      h('span', { class: 'go-way-what' }, first.board),
-      h('span', null, `arrive • ${Math.round((o.arrive - first.leave) / 60_000)}m duration`)));
+      h('span', { class: 'go-way-what' }, !gone && first.route === '43' && isB(o.legs[1]) ? `${o.legs[1].route} leaves ${inMins(o.legs[1].leave)}` : first.board),
+      h('span', null, `arrive • ${Math.round((o.arrive - outTheDoor(o)) / 60_000)}m duration`)));
 }
 
 // Before leaving: everything in the next hour, this trip included, in the
@@ -263,9 +281,47 @@ function renderOptions(p) {
   const others = p.options.filter((o) => !sameTrip(o, p.trip) && (!waiting || o.legs[0].leave > now()));
   if (!others.length) return head('');
   const list = waiting ? [p.trip, ...others].sort((a, b) => a.legs[0].leave - b.legs[0].leave || a.arrive - b.arrive) : others;
-  const best = [p.trip, ...others].filter((o) => !o.legs[0].walk.run).sort((a, b) => a.arrive - b.arrive || b.legs[0].leave - a.legs[0].leave)[0];
+  const best = bestWay([p.trip, ...others]);
   const title = !waiting ? 'Other ways' : list.some((o) => mins(o.legs[0].leave) > 60) ? 'Next departures' : 'Leaving in the next hour';
   return [head(title), list.map((o) => renderOption(o, best))];
+}
+
+// The 43 or the walk, side by side, for the same B train. Tap one to use it.
+function swapWays(p) {
+  const { swap } = p.trip;
+  if (!swap) return null;
+  const ride43 = (t) => t.legs.find((l) => l.route === '43');
+  const bus = ride43(p.trip) ? p.trip : swap.trip, foot = bus === p.trip ? swap.trip : p.trip;
+  const l43 = ride43(bus), to = swap.kind === 'to';
+  const b = to ? foot.legs[0] : foot.legs[foot.legs.length - 1];
+  return l43.leave <= now() || (to && b.leave <= now()) ? null : { bus, foot, l43, b, to };
+}
+
+function renderSwap(p) {
+  const ways = swapWays(p);
+  if (!ways) return null;
+  const { bus, foot, l43, b, to } = ways;
+  const pick = (t) => { if (t !== p.trip) swapTrip({ ...t, swap: { ...p.trip.swap, trip: { ...p.trip, swap: null, alt: null } } }); };
+  const row = (t, lead, title, sub, time, note, off) => h('button', { class: 'go-swap-row' + (t === p.trip ? ' mine' : ''), 'aria-pressed': String(t === p.trip), disabled: off ? '' : null, onclick: () => pick(t) },
+    h('span', { class: 'go-swap-lead' }, lead),
+    h('span', { class: 'go-swap-what' }, title, sub && h('small', null, sub)),
+    h('span', { class: 'go-swap-time' }, time, h('small', null, note)));
+  const rideMin = Math.max(1, Math.round((l43.arrive - l43.leave) / 60_000));
+  const box = (title, ...rows) => h('div', { class: 'go-swap' }, h('div', { class: 'go-label' }, title, ' ', routeBadge('B', b.color)), rows);
+  if (!to) {
+    const wait = Math.max(0, Math.round((l43.leave - Math.max(b.arrive, now())) / 60_000));
+    return box('Home from the',
+      row(foot, icon('walk'), `${foot.end.min} min walk`, null, clock(foot.arrive), 'home'),
+      row(bus, legBadge(l43), `${wait} min wait · leaves ${about(l43, l43.leave)}`, `${Math.max(1, Math.round((bus.arrive - l43.leave) / 60_000))} minute journey`, clock(bus.arrive), 'home'));
+  }
+  // Both rows in the same terms: the wait once walking is taken off, and the
+  // latest time out the door.
+  const door = (l, walkMin) => [slack(l, walkMin), clock(l.leave - walkMin * 60_000)];
+  const walk = foot.legs[0].walk.min, walk43 = l43.walk.min;
+  const [spare, by] = door(b, walk), [spare43, by43] = door(l43, walk43);
+  return box('Getting to the',
+    row(foot, icon('walk'), `${walk} min walk`, spare < 0 ? 'misses this train' : `${spare} min wait less walking time`, by, 'leave by', spare < 0 && foot !== p.trip),
+    row(bus, legBadge(l43), `${walk43} min walk, ${rideMin} min ride`, `${Math.max(0, spare43)} min wait less walking time`, by43, 'leave by'));
 }
 
 function sheet(label, onclose, ...kids) {
@@ -301,7 +357,8 @@ function renderItinerary() {
       dot('yellow', 'Minimize', small),
       dot('red', 'End trip', () => setTrip(null))),
     h('div', { class: 'go-route' }, chips(p.trip.legs), verdict(p)),
-    h('div', { class: 'go-now' }, h('b', null, head.now), head.when && h('span', null, head.when)),
+    h('div', { class: 'go-now' }, h('b', null, head.now), head.when && h('span', null, head.when), head.more && !(typeof head.more === 'string' && swapWays(p)?.to) && h('span', null, head.more)),
+    renderSwap(p),
     p.note && now() - p.note.at < NOTE_MS && h('p', { class: 'go-note', role: 'status' }, p.note.text),
     renderSteps(p),
     age > 90_000 && now() < p.trip.arrive && h('p', { class: 'go-status' }, `No signal. Times are from ${clock(p.at + skew)}.`),
@@ -311,9 +368,10 @@ function renderItinerary() {
 function renderBar() {
   if (!pinned) return h('button', { class: 'go-button', onclick: openPicker }, 'Go');
   const head = headline(pinned);
+  const nextUp = Array.isArray(head.more) ? head.more : null; // the B, while heading for the 43
   return h('div', { class: 'go-bar' },
     h('button', { class: 'go-bar-main', 'aria-label': 'Open your trip', onclick: () => { setTrip({ ...pinned, small: false }); followTrip(); } },
-      h('b', null, head.now), h('span', null, head.when || tripName[pinned.to])),
+      h('b', null, head.now), h('span', null, head.when || tripName[pinned.to]), nextUp && h('span', null, nextUp)),
     dot('red', 'End trip', () => setTrip(null)));
 }
 

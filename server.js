@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { services, sections, commuteWatch, crossStreets, avenues, SERVICE_NAMES, patcoPlan, fromPatcoPlan, places, boardAt, firstWalk, tripOptions } = require('./config');
 const patco = require('./patco');
-const { createTrips } = require('./trips');
+const { createTrips, effort } = require('./trips');
 
 const PORT = Number(process.env.PORT) || 8080;
 const TZ = 'America/New_York';
@@ -439,7 +439,10 @@ async function planPatco() {
       });
     }
   }
-  const better = (a, b) => a.compare - b.compare || b.leave - a.leave;
+  // Same ranking as the Go trips: walking counts against a way.
+  const walk = (o) => (firstWalk[o.service] || 0) + o.walkMin;
+  const start = (o) => o.leave - (firstWalk[o.service] || 0) * 60_000;
+  const better = (a, b) => effort(a.compare, walk(a)) - effort(b.compare, walk(b)) || start(b) - start(a);
   const bestOf = (list) => list.slice().sort(better)[0] || null;
   const best = bestOf(options);
   const others = patcoPlan.options.map((o) => o.service).filter((id) => id !== best?.service)
@@ -485,7 +488,7 @@ async function planFromPatco() {
       break;
     }
   }
-  const best = options.sort((a, b) => a.door - b.door)[0] || null;
+  const best = options.sort((a, b) => effort(a.door, a.walkMin + a.homeWalkMin) - effort(b.door, b.walkMin + b.homeWalkMin))[0] || null;
   return { train: train.t, best, options };
 }
 

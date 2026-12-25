@@ -273,3 +273,18 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .go-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 8px; }
 .go-list-head .go-label { margin: 0; }
 #trip .go-list-head button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--text); font-size: 15px; font-weight: 600; }
+.go-steps ol:has(li:nth-child(10)) { padding-left: 26px; } /* room for two-digit numbers */
+
+/* The 43 or the walk, for the same B */
+.go-swap { margin: 0 0 10px; }
+.go-swap .go-label { margin: 0 0 6px; }
+#trip .go-swap-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 6px 12px; border: 1px solid var(--line); text-align: left; line-height: 1.25; }
+#trip .go-swap-row:nth-child(2) { border-radius: 12px 12px 0 0; border-bottom: 0; }
+#trip .go-swap-row:last-child { border-radius: 0 0 12px 12px; }
+#trip .go-swap-row.mine { background: var(--go-bg); font-weight: 700; }
+#trip .go-swap-row:disabled { color: var(--muted); cursor: default; }
+.go-swap-lead { flex: none; width: 34px; text-align: center; }
+.go-swap-lead .icon { width: 20px; height: 20px; fill: currentColor; vertical-align: middle; }
+.go-swap-what { flex: 1; min-width: 0; }
+.go-swap-time { flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.go-swap small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }

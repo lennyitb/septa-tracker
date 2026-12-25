@@ -82,6 +82,68 @@ test('"missed it" moves that ride to the next one', async () => {
   assert.deepEqual(r.trip.legs.map((l) => l.trip), ['bus1', '20260101:T 40']);
 });
 
+// Every service leaves at the given minutes and takes `ride` minutes.
+function board(key, leaves, { trains = [], ids = null, ride = {} } = {}) {
+  const idOf = (svc) => Object.keys(config.services).find((k) => config.services[k] === svc);
+  return createTrips({
+    services: config.services, firstWalk: config.firstWalk, detourExtraMs: 0,
+    tripOptions: { [key]: config.tripOptions[key].filter((o) => !ids || ids.includes(o.id)) },
+    runMin: (m) => Math.min(m, Math.max(2, Math.ceil(m / 2))), routeStopId: (svc, route, sid) => sid, detouredStops: () => [],
+    departures: async (svc) => (leaves[idOf(svc)] || []).map((m) => ({ trip: `${idOf(svc)}.${m}`, route: svc.routes[0], t: at(m), live: false })),
+    timeAtStop: async (svc, dep) => dep.t + (ride[idOf(svc)] ?? 5) * MIN,
+    reroutes: async () => ({}), bClosedNow: async () => false, localMidnight: () => 0, realtime: async () => null,
+    patco: { departuresAt: async () => trains.map((m) => ({ trip: `20260101:${m}`, route: 'PATCO', t: at(m) })), timeAt: (d) => d.t + 18 * MIN, stopName: (id) => id },
+  });
+}
+
+test('of two ways to the same train, the one with less walking is best', async () => {
+  // Lenny's case: the 2 leaves before the B but its stop is at the door.
+  const trips = board('home>haddonfield', { 'school-2-sb': [5], 'school-bsl-sb': [9] }, { trains: [20], ids: ['2', 'B'] });
+  const { options } = await trips.plan({ key: 'home>haddonfield', walks: {} });
+  assert.equal(options[0].arrive, options[1].arrive);
+  assert.deepEqual(options.map((o) => o.option), ['2', 'B']);
+});
+
+test('offers the 43 to the B, but walking stays best on a tie', async () => {
+  const trips = board('home>temple', { 'school-43-eb': [4], 'school-bsl-nb': [9, 16] }, { ride: { 'school-43-eb': 2 } });
+  const { options } = await trips.plan({ key: 'home>temple', walks: {} });
+  assert.equal(options[0].option, 'B');
+  const via43 = options.find((o) => o.option === '43B');
+  assert.deepEqual(via43.legs.map((l) => l.trip), ['school-43-eb.4', 'school-bsl-nb.9']);
+  assert.equal(via43.arrive, options[0].arrive);
+});
+
+test('leaves out a 43 that is much slower than walking', async () => {
+  const leaves = (m) => ({ 'home-bsl-sb': [5], 'broad-43-wb': [m] });
+  const has = async (m) => (await board('temple>home', leaves(m), { ride: { 'broad-43-wb': 2 } }).plan({ key: 'temple>home', walks: {} })).options.some((o) => o.option === 'B43');
+  assert.equal(await has(14), true);  // home at +17, walking is also +17
+  assert.equal(await has(24), true);  // 10 minutes later
+  assert.equal(await has(25), false);
+});
+
+test('on the B, both the 43 and the walk stay on offer', async () => {
+  const trips = board('temple>home', { 'home-bsl-sb': [], 'broad-43-wb': [8] }, { ride: { 'broad-43-wb': 2 } });
+  const riding = [{ trip: 'x', route: 'B1', leave: at(-2), arrive: at(3), walk: 4 }];
+  const go = (option, legs) => trips.follow(trips.parseQuery(new URLSearchParams({ from: 'temple', to: 'home', option, legs: JSON.stringify(legs) })));
+  const walking = await go('B', riding);
+  assert.deepEqual(walking.options.map((o) => o.option), ['B43']);
+  const bus = await go('B43', walking.options[0].legs.map((l) => ({ ...l, walk: l.walk.min })));
+  assert.deepEqual(bus.options.map((o) => o.option), ['B']);
+});
+
+test('puts the 43 and the walk side by side for the same B', async () => {
+  const trips = board('home>temple', { 'school-43-eb': [4], 'school-bsl-nb': [9] }, { ride: { 'school-43-eb': 2 } });
+  const best = (await trips.plan({ key: 'home>temple', walks: {} })).options[0];
+  assert.equal(best.option, 'B');
+  assert.equal(best.swap.kind, 'to');
+  assert.deepEqual(best.swap.trip.legs.map((l) => l.trip), ['school-43-eb.4', 'school-bsl-nb.9']);
+  const legs = best.swap.trip.legs.map((l) => ({ ...l, walk: l.walk.min }));
+  const r = await trips.follow(trips.parseQuery(new URLSearchParams({ from: 'home', to: 'temple', option: '43B', legs: JSON.stringify(legs) })));
+  assert.equal(r.trip.swap.trip.option, 'B');
+  assert.equal(r.trip.swap.trip.legs[0].trip, 'school-bsl-nb.9');
+  assert.equal(r.trip.swap.late, false);
+});
+
 test('rejects malformed trips', () => {
   const t = setup();
   const q = (o) => t.parseQuery(new URLSearchParams(o));
