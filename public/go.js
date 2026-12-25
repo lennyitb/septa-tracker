@@ -132,7 +132,7 @@ async function followTrip(miss) {
 function noteText(notes, trip) {
   const n = notes[0];
   const broken = trip.legs.find((l) => l.broken);
-  const text = broken ? `Couldn’t find another ${theRoute(broken).replace(/^the /, '')} for this. Check the other ways below.`
+  const text = broken ? `Couldn’t find another ${theRoute(broken).replace(/^the /, '')} for this. Other ways are below.`
     : n?.why === 'late' ? `Running late, so your connection is now the ${clock(n.leave)} ${n.route}.`
       : n?.why === 'canceled' ? `That one was canceled. This now uses the ${clock(n.leave)} ${n.route}.`
         : n?.why === 'sooner' ? `You can make a sooner connection now: the ${clock(n.leave)} ${n.route}.`
@@ -287,34 +287,41 @@ function renderOptions(p) {
 }
 
 // The 43 or the walk, side by side, for the same B train. Tap one to use it.
-function renderSwap(p) {
+function swapWays(p) {
   const { swap } = p.trip;
   if (!swap) return null;
-  const byBus = (t) => t.legs.some((l) => l.route === '43');
-  const bus = byBus(p.trip) ? p.trip : swap.trip, foot = bus === p.trip ? swap.trip : p.trip;
-  const l43 = bus.legs.find((l) => l.route === '43');
-  const to = swap.kind === 'to';
+  const ride43 = (t) => t.legs.find((l) => l.route === '43');
+  const bus = ride43(p.trip) ? p.trip : swap.trip, foot = bus === p.trip ? swap.trip : p.trip;
+  const l43 = ride43(bus), to = swap.kind === 'to';
   const b = to ? foot.legs[0] : foot.legs[foot.legs.length - 1];
-  if (to ? l43.leave <= now() || b.leave <= now() : l43.leave <= now()) return null;
-  const row = (t, lead, title, sub, time, note, off) => h('button', { class: 'go-swap-row' + (t === p.trip ? ' mine' : ''), 'aria-pressed': String(t === p.trip), disabled: off ? '' : null, onclick: () => { if (t !== p.trip) swapTrip({ ...t, swap: { ...swap, trip: { ...p.trip, swap: null, alt: null } } }); } },
+  return l43.leave <= now() || (to && b.leave <= now()) ? null : { bus, foot, l43, b, to };
+}
+
+function renderSwap(p) {
+  const ways = swapWays(p);
+  if (!ways) return null;
+  const { bus, foot, l43, b, to } = ways;
+  const pick = (t) => { if (t !== p.trip) swapTrip({ ...t, swap: { ...p.trip.swap, trip: { ...p.trip, swap: null, alt: null } } }); };
+  const row = (t, lead, title, sub, time, note, off) => h('button', { class: 'go-swap-row' + (t === p.trip ? ' mine' : ''), 'aria-pressed': String(t === p.trip), disabled: off ? '' : null, onclick: () => pick(t) },
     h('span', { class: 'go-swap-lead' }, lead),
     h('span', { class: 'go-swap-what' }, title, h('small', null, sub)),
     h('span', { class: 'go-swap-time' }, time, h('small', null, note)));
-  // Coming home, what counts until the B gets there is the wait at the stop.
-  const early = !to && b.arrive > now();
-  const busRow = (time, note) => row(bus, legBadge(l43), early ? `${Math.round((l43.leave - b.arrive) / 60_000)} min wait` : `Leaves ${inMins(l43.leave)}`, `${about(l43, l43.leave)} from ${l43.board}`, time, note);
+  const rideMin = Math.max(1, Math.round((l43.arrive - l43.leave) / 60_000));
+  const box = (title, ...rows) => h('div', { class: 'go-swap' }, h('div', { class: 'go-label' }, title, ' ', routeBadge('B', b.color)), rows);
   if (!to) {
-    return h('div', { class: 'go-swap' }, h('div', { class: 'go-label' }, 'Home from the ', routeBadge('B', b.color)),
-      row(foot, icon('walk'), `${foot.end.min} min walk`, `from ${b.off}`, clock(foot.arrive), 'home'),
-      busRow(clock(bus.arrive), 'home'));
+    const wait = Math.max(0, Math.round((l43.leave - Math.max(b.arrive, now())) / 60_000));
+    return box('Home from the',
+      row(foot, icon('walk'), `${foot.end.min} min walk`, 'no wait', clock(foot.arrive), 'home'),
+      row(bus, legBadge(l43), `${rideMin} min ride, ${bus.end.min} min walk`, `${wait} min wait · leaves ${about(l43, l43.leave)}`, clock(bus.arrive), 'home'));
   }
-  const walk = foot.legs[0].walk.min, leaveBy = b.leave - walk * 60_000;
-  const late = leaveBy < now(), soon = mins(leaveBy) < 20;
-  const atB = l43.arrive + bus.legs[1].walk.min * 60_000;
-  return h('div', { class: 'go-swap' }, h('div', { class: 'go-label' }, 'To the ', legBadge(b), ` leaving ${countdown(b)}`),
-    row(foot, icon('walk'), `${walk} min walk`, late ? 'too late for this train' : `leave ${inMins(leaveBy)}, by ${clock(leaveBy)}`,
-      soon ? clock(now() + walk * 60_000) : clock(b.leave), soon ? 'there if you go now' : 'there', late && foot !== p.trip),
-    busRow(clock(atB), 'there'));
+  // Both rows in the same terms: the wait once walking is taken off, and the
+  // latest time out the door.
+  const door = (l, walkMin) => [slack(l, walkMin), clock(l.leave - walkMin * 60_000)];
+  const walk = foot.legs[0].walk.min, walk43 = l43.walk.min;
+  const [spare, by] = door(b, walk), [spare43, by43] = door(l43, walk43);
+  return box('Getting to the',
+    row(foot, icon('walk'), `${walk} min walk`, spare < 0 ? 'misses this train' : `${spare} min wait less walking time`, by, 'leave by', spare < 0 && foot !== p.trip),
+    row(bus, legBadge(l43), `${walk43} min walk, ${rideMin} min ride`, `${Math.max(0, spare43)} min wait less walking time`, by43, 'leave by'));
 }
 
 function sheet(label, onclose, ...kids) {
@@ -350,7 +357,7 @@ function renderItinerary() {
       dot('yellow', 'Minimize', small),
       dot('red', 'End trip', () => setTrip(null))),
     h('div', { class: 'go-route' }, chips(p.trip.legs), verdict(p)),
-    h('div', { class: 'go-now' }, h('b', null, head.now), head.when && h('span', null, head.when), head.more && h('span', null, head.more)),
+    h('div', { class: 'go-now' }, h('b', null, head.now), head.when && h('span', null, head.when), head.more && !(typeof head.more === 'string' && swapWays(p)?.to) && h('span', null, head.more)),
     renderSwap(p),
     p.note && now() - p.note.at < NOTE_MS && h('p', { class: 'go-note', role: 'status' }, p.note.text),
     renderSteps(p),
