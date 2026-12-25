@@ -284,6 +284,9 @@ const fromPatcoPlan = {
   dir: '0', compareStop: '11',
   // Board at Haddonfield; homeWalkMin is the walk from the home stop to the door.
   originStop: '4',
+  // The badge follows the next westbound train still due at the end of the
+  // line (15-16th & Locust), even if it already left Haddonfield.
+  endStop: '14',
   options: [
     { service: 'cc-2-nb', patcoStop: '14', walkMin: 4, walk: 'Best exit is 16th St SE', homeStop: '13188', homeName: '16th & Spring Garden', homeWalkMin: 2 },
     { service: 'cc-bsl-nb', patcoStop: '13', walkMin: 5, walk: 'Walk 1 block West up Locust St', homeStop: '32143', homeName: 'Broad-Spring Garden', homeWalkMin: 7 },

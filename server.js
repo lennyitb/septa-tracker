@@ -452,15 +452,17 @@ async function planPatco() {
 async function planFromPatco() {
   const now = Date.now();
   const rt = await getRealtime().catch(() => null);
-  // The next westbound train from Haddonfield; each option gets off at its
-  // own Center City station.
-  const [train] = await patco.departuresAt(fromPatcoPlan.originStop, fromPatcoPlan.dir, localMidnight, 1);
+  // The next westbound train still due at the end of its route, whether or
+  // not it has left Haddonfield yet; each option gets off at its own Center
+  // City station.
+  const [train] = await patco.departuresAt(fromPatcoPlan.endStop, fromPatcoPlan.dir, localMidnight, 1);
   if (!train) return null;
+  const board = patco.timeAt(train, fromPatcoPlan.originStop);
   const options = [];
   for (const o of fromPatcoPlan.options) {
     const svc = services[o.service];
     const off = patco.timeAt(train, o.patcoStop);
-    if (!off) continue;
+    if (!off || off < now - 30_000) continue; // already past this station
     const ready = off + o.walkMin * 60_000;
     const run = runMin(o.walkMin);
     const all = await departures(svc, 6);
@@ -477,7 +479,7 @@ async function planFromPatco() {
       if (!home) continue;
       options.push({
         service: o.service, route: d.route, serviceName: d.service || null, leave: d.t, home, homeName: o.homeName,
-        homeWalkMin: o.homeWalkMin, door: home + o.homeWalkMin * 60_000, board: train.t,
+        homeWalkMin: o.homeWalkMin, door: home + o.homeWalkMin * 60_000, board,
         off, station: patco.stopName(o.patcoStop), walkMin: o.walkMin, walk: o.walk, boardName: svc.stopName, approx: !!d.approx, alt,
       });
       break;
