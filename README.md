@@ -34,7 +34,7 @@ otherwise it asks. The location itself never leaves the phone: it only sends wal
   shows the two side by side for the same B train.
 - A trip keeps its vehicles after they leave. Times keep updating; a later ride changes only if its
   connection breaks (late or canceled), if a sooner one opens up before the transfer, or if
-  "Missed it" / "I made the …" is tapped.
+  "Missed it" / "I made the …" is tapped, or a connection is moved with its "Later" / "Earlier" button (it then stays put).
 - It is saved on the phone (`localStorage`) for 2 hours, or 30 minutes past arrival if that is later. It can be
   minimized to a bar or ended with ✕. `sw.js` keeps a copy of the page so it reopens without signal.
 

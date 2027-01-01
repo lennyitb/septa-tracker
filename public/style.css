@@ -258,8 +258,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .go-steps li.current { font-weight: 700; }
 .go-steps li.current::marker { color: var(--go-text); }
 .go-steps .xfer-sub { font-weight: 400; line-height: 17px; }
-.go-fix { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
-#trip .go-fix button { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--go-text); color: var(--go-text); background: var(--card); font-size: 14px; font-weight: 600; }
+.go-fix { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px -64px 2px 0; }
+#trip .go-fix button { min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--go-text); color: var(--go-text); background: var(--card); font-size: 14px; font-weight: 600; }
 #trip .go-way { display: block; width: 100%; min-height: 54px; padding: 7px 0; border-top: 1px solid var(--line); text-align: left; }
 #trip .go-way.mine { background: var(--go-bg); margin: 0 -8px; padding: 7px 8px; width: calc(100% + 16px); border-radius: 10px; border-color: transparent; }
 .go-chips { display: inline-flex; align-items: center; gap: 4px; flex: none; }

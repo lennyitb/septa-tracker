@@ -129,6 +129,33 @@ function createTrips(ctx) {
     return at <= arrive - MIN ? { legs: alt, arrive: at } : null;
   }
 
+  // For each connection still ahead, the same trip on the next departure after
+  // the one it uses, so it can be moved by hand (a train running late with no
+  // live times, a stop for coffee). Once moved, the one before is offered too.
+  // A connection moved by hand is `held`: it isn't pulled back to a sooner one.
+  async function movesFor(s, opt, legs) {
+    const out = [];
+    for (let i = 1; i < legs.length; i++) {
+      if (legs[i].leave <= s.now || legs[i].canceled) continue;
+      const from = legs[i - 1].arrive, soonest = from + runMin(walkBefore(s, opt, i).min) * MIN;
+      const deps = (await s.deps(opt.legs[i])).filter((d) => d.trip !== legs[i].trip && d.t > s.now);
+      const usual = (await chain(s, opt, i, from))?.[0].trip;
+      const offer = async (dir, list) => {
+        for (const d of list.slice(0, 3)) {
+          const ride = await rideOn(s, opt, i, d, from);
+          const rest = ride && await chain(s, opt, i + 1, ride.arrive);
+          if (!rest) continue;
+          if (d.trip !== usual) ride.held = true;
+          out.push({ leg: i, dir, trip: itinerary(opt, [...legs.slice(0, i), ride, ...rest]) });
+          return;
+        }
+      };
+      if (legs[i].held) await offer('earlier', deps.filter((d) => d.t < legs[i].leave && d.t >= soonest).reverse());
+      await offer('later', deps.filter((d) => d.t > legs[i].leave));
+    }
+    return out;
+  }
+
   const better = (a, b) => a.score - b.score || b.start - a.start;
 
   // Every departure of an option in the next hour, or just its next one when
@@ -209,6 +236,7 @@ function createTrips(ctx) {
       const opt = tripOptions[key].find((o) => o.id === best.option);
       best.alt = await runAlt(s, opt, best.legs, 0, best.arrive);
       best.swap = await swapFor(s, key, opt, best.legs);
+      best.moves = await movesFor(s, opt, best.legs);
     }
     return { now: s.now, options };
   }
@@ -284,6 +312,7 @@ function createTrips(ctx) {
     };
 
     const improve = async (i, from) => {
+      if (legs.slice(i).some((l) => l.held)) return; // chosen by hand
       const rest = await chain(s, opt, i, from);
       if (!rest || rest[0].trip === legs[i].trip || rest[rest.length - 1].arrive > legs[legs.length - 1].arrive - MIN) return;
       legs.splice(i, legs.length, ...rest);
@@ -311,8 +340,9 @@ function createTrips(ctx) {
     if (cur < 0) cur = legs.length - 1;
     // Between two rides the choice is about the next one, which starts at the last arrival.
     if (cur > 0 && legs[cur].leave > s.now) cur -= 1;
-    out.alt = await runAlt(s, opt, legs, cur, out.arrive);
+    out.alt = legs.slice(cur + 1).some((l) => l.held) ? null : await runAlt(s, opt, legs, cur, out.arrive);
     out.swap = await swapFor(s, key, opt, legs);
+    out.moves = await movesFor(s, opt, legs);
     const others = legs[0].leave > s.now ? (await waysNow(s, key)).filter((x) => x.legs.some((l, i) => l.trip !== legs[i]?.trip) || x.option !== out.option)
       : await otherWays(s, key, opt, legs);
     return { now: s.now, trip: out, notes, options: others };
@@ -350,7 +380,7 @@ function createTrips(ctx) {
       if (leave == null || arrive == null || !svc.routes.includes(l.route) || typeof l.trip !== 'string' || l.trip.length > 80) return null;
       const walk = num(l.walk, 0, 90) ?? firstWalk[opt.legs[0].service] ?? 0;
       return {
-        trip: l.trip, route: l.route, leave, arrive, live: !!l.live, dest: typeof l.dest === 'string' ? l.dest.slice(0, 80) : null,
+        trip: l.trip, route: l.route, leave, arrive, live: !!l.live, held: l.held === true, dest: typeof l.dest === 'string' ? l.dest.slice(0, 80) : null,
         walk: { min: walk, runMin: runMin(walk), note: null, run: !!l.run },
       };
     });
