@@ -150,7 +150,7 @@ function renderTransfer(svc) {
         alt && alt.dest && [[icon('walk'), `${x.destWalkMin} min`], clock(alt.dest)]),
     ]
     : [
-      step('Westbound PATCO leaves Haddonfield', clock(x.board), alt && clock(x.board)),
+      x.board && step(`Westbound PATCO ${x.board < now() ? 'left' : 'leaves'} Haddonfield`, clock(x.board), alt && clock(x.board)),
       step(`Get off at ${x.station}`, clock(x.off), alt && clock(x.off)),
       walk,
       step(`The ${svc.routeLabel || svc.routes[0]} leaves`, tilde + clock(x.leave), alt && tilde + clock(alt.leave)),
