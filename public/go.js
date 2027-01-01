@@ -109,7 +109,7 @@ const altFrom = (trip) => trip.legs.findIndex((l, i) => l.trip !== trip.alt?.leg
 async function followTrip(miss) {
   const mine = pinned;
   if (!mine || now() > mine.trip.arrive + 5 * 60_000) return;
-  const legs = mine.trip.legs.map((l) => ({ trip: l.trip, route: l.route, leave: l.leave, arrive: l.arrive, live: l.live, dest: l.dest, walk: l.walk.min, run: l.walk.run }));
+  const legs = mine.trip.legs.map((l) => ({ trip: l.trip, route: l.route, leave: l.leave, arrive: l.arrive, live: l.live, held: l.held, dest: l.dest, walk: l.walk.min, run: l.walk.run }));
   let r;
   try {
     r = await getJson('api/trip?' + tripQuery(mine, { option: mine.trip.option, legs: JSON.stringify(legs), ...(miss == null ? {} : { miss }) }));
@@ -143,6 +143,13 @@ function noteText(notes, trip) {
 function swapTrip(trip) {
   setTrip({ ...pinned, trip, options: [pinned.trip, ...pinned.options].filter((o) => !sameTrip(o, trip)), note: null });
   tripEl.querySelector('.go-sheet')?.scrollTo(0, 0);
+  followTrip();
+}
+// Move a connection to the departure after (or before) the one it uses. The
+// server sends both along with the trip, so this works without signal too.
+function moveTrip({ leg, dir, trip }) {
+  const back = { leg, dir: dir === 'later' ? 'earlier' : 'later', trip: { ...pinned.trip, moves: null, alt: null, swap: null } };
+  setTrip({ ...pinned, trip: { ...trip, moves: [back] }, note: null });
   followTrip();
 }
 const madeAlt = () => swapTrip({ ...pinned.trip, legs: pinned.trip.alt.legs, arrive: pinned.trip.alt.arrive, score: null, alt: null, swap: null });
@@ -215,7 +222,7 @@ const bestWay = (list) => list.filter((o) => !o.legs[0].walk.run).sort((a, b) =>
 // even leave earlier. Choosing to leave later is not worth a remark.
 function verdict(p) {
   const best = bestWay([p.trip, ...p.options]);
-  if (!best || p.options.length === 0 || now() >= p.trip.arrive) return null;
+  if (!best || p.trip.legs.some((l) => l.held) || p.options.length === 0 || now() >= p.trip.arrive) return null;
   if (best === p.trip) return h('span', { class: 'go-best' }, 'Best way');
   const by = Math.round((p.trip.arrive - best.arrive) / 60_000);
   if (by < 1 || outTheDoor(best) < outTheDoor(p.trip)) return null;
@@ -234,7 +241,8 @@ function renderSteps(p) {
     h('ol', null, steps.map((s, i) => {
       const l = s.leg == null ? null : trip.legs[s.leg];
       // From just before it's due until a few minutes after it left.
-      const canMiss = l && now() > l.leave - 2 * 60_000 && now() < Math.min(l.arrive, l.leave + 10 * 60_000);
+      const moves = l && now() < l.leave ? (trip.moves || []).filter((m) => m.leg === s.leg && m.trip.legs[m.leg].leave > now()) : [];
+      const canMiss = l && !moves.length && now() > l.leave - 2 * 60_000 && now() < Math.min(l.arrive, l.leave + 10 * 60_000);
       const canMake = l && s.leg === j && now() > trip.legs[j - 1].arrive - 60_000 && now() < l.leave;
       // The second column starts where the two part ways, and names the train
       // when it's a different one (a B1 instead of the B2).
@@ -242,8 +250,12 @@ function renderSteps(p) {
       if (altTimes && l && trip.alt.legs[s.leg].route !== l.route) altTimes = [altTimes, legBadge(trip.alt.legs[s.leg])];
       return h('li', { class: 'xfer-line' + (altSteps ? ' two' : '') + (Array.isArray(s.times) || Array.isArray(altTimes) ? ' tall' : '') + (current < 0 || i < current ? ' done' : i === current ? ' current' : ''), 'aria-current': i === current ? 'step' : null },
         h('div', null, s.label, s.sub && h('div', { class: 'xfer-sub' }, s.live && h('span', { class: 'live-dot' }), s.sub),
-          (canMiss || canMake) && h('div', { class: 'go-fix' },
+          (canMiss || canMake || moves.length > 0) && h('div', { class: 'go-fix' },
             canMake && h('button', { onclick: madeAlt }, `I made the ${clock(trip.alt.legs[j].leave)}`),
+            moves.map((m) => {
+              const d = m.trip.legs[m.leg];
+              return h('button', { onclick: () => moveTrip(m) }, m.dir === 'later' ? 'Later ' : 'Earlier ', d.route !== l.route && [legBadge(d), ' '], about(d, d.leave));
+            }),
             canMiss && h('button', { onclick: () => followTrip(s.leg) }, 'Missed it, find the next'))),
         h('div', { class: 'xfer-times' }, col(s.times, 'plan'), altSteps && (altTimes ? col(altTimes, 'alt') : h('div', { class: 'alt' }))));
     })));

@@ -29,7 +29,7 @@ function setup({ rt = null, buses = [['bus1', 5], ['bus2', 20]], trains = [18, 2
 }
 const follow = (trips, trip, more = {}) => trips.follow(trips.parseQuery(new URLSearchParams({
   from: 'home', to: 'haddonfield', option: trip.option, ...more,
-  legs: JSON.stringify(trip.legs.map((l) => ({ trip: l.trip, route: l.route, leave: l.leave, arrive: l.arrive, walk: l.walk.min }))),
+  legs: JSON.stringify(trip.legs.map((l) => ({ trip: l.trip, route: l.route, leave: l.leave, arrive: l.arrive, held: l.held, walk: l.walk.min }))),
 })));
 const planned = async (trips) => (await trips.plan({ key: 'home>haddonfield', walks: {} })).options[0];
 
@@ -80,6 +80,18 @@ test('"missed it" moves that ride to the next one', async () => {
   const trip = await planned(setup());
   const r = await follow(setup(), trip, { miss: 1 });
   assert.deepEqual(r.trip.legs.map((l) => l.trip), ['bus1', '20260101:T 40']);
+});
+
+test('a connection can be moved to the next departure, and stays there', async () => {
+  const trips = setup();
+  const trip = await planned(trips);
+  assert.deepEqual(trip.moves.map((m) => [m.leg, m.dir, m.trip.legs[1].trip]), [[1, 'later', '20260101:T 40']]);
+  const r = await follow(trips, trip.moves[0].trip);
+  assert.equal(r.trip.legs[1].trip, '20260101:T 40'); // not pulled back to the +25
+  assert.equal(r.notes.length, 0);
+  assert.equal(r.trip.alt, null);
+  assert.deepEqual(r.trip.moves.map((m) => [m.dir, m.trip.legs[1].trip]), [['earlier', '20260101:T 25']]);
+  assert.ok(!r.trip.moves[0].trip.legs[1].held); // back to normal
 });
 
 // Every service leaves at the given minutes and takes `ride` minutes.
